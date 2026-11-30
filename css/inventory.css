@@ -287,6 +287,138 @@
     font-weight: 600;
 }
 
+/* --- Stock log filters + pagination --------------------------------------- */
+.log-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    max-width: 960px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    background: var(--white);
+    border: 1px solid #D0E1F9;
+    border-radius: 12px;
+}
+
+.log-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.log-filter-field input,
+.log-filter-field select {
+    min-width: 140px;
+    padding: 8px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--text-dark);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.log-filter-field input:focus,
+.log-filter-field select:focus {
+    outline: none;
+    border-color: var(--primary-blue);
+}
+
+.log-filter-search input {
+    min-width: 190px;
+}
+
+.log-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.log-filter-apply {
+    padding: 9px 18px;
+    background: var(--primary-blue);
+    color: var(--white);
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.log-filter-apply:hover {
+    background: var(--accent-blue);
+}
+
+.log-filter-clear,
+.log-empty a {
+    color: var(--primary-blue);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.log-filter-clear:hover,
+.log-empty a:hover {
+    text-decoration: underline;
+}
+
+.log-summary {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.log-empty {
+    max-width: 960px;
+    padding: 40px 20px;
+    text-align: center;
+    background: var(--white);
+    border: 1px solid #D0E1F9;
+    border-radius: 12px;
+    color: var(--text-muted);
+}
+
+.log-empty p {
+    margin: 0 0 10px;
+}
+
+.log-pagination {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 960px;
+    margin-top: 16px;
+}
+
+.log-page-btn {
+    padding: 7px 14px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--primary-blue);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.log-page-btn:hover {
+    background: var(--light-blue-bg);
+}
+
+.log-page-btn.disabled {
+    color: #94A3B8;
+    cursor: default;
+}
+
+.log-page-info {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
 .compact-table th,
 .compact-table td {
     padding: 9px 12px;

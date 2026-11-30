@@ -38,6 +38,67 @@ if (!in_array($active_tab, ['inventory', 'orders', 'logs'])) {
     $active_tab = 'inventory';
 }
 
+// 1b. Stock-log filter + pagination state (read-only GET params).
+// Invalid values are ignored so a stale or hand-edited URL cannot break the page.
+$log_is_ymd = static function ($value) {
+    if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', (string) $value, $m)) {
+        return false;
+    }
+    return checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+};
+
+$log_filters = [
+    'date_from' => '',
+    'date_to'   => '',
+    'product'   => 0,
+    'type'      => '',
+    'staff'     => 0,
+    'q'         => '',
+    'sort'      => 'desc',
+    'page'      => 1,
+];
+
+$raw_from = trim((string) ($_GET['log_date_from'] ?? ''));
+$raw_to   = trim((string) ($_GET['log_date_to'] ?? ''));
+if ($log_is_ymd($raw_from)) {
+    $log_filters['date_from'] = $raw_from;
+}
+if ($log_is_ymd($raw_to)) {
+    $log_filters['date_to'] = $raw_to;
+}
+// Swap a reversed range so the filter still returns useful rows.
+if ($log_filters['date_from'] !== '' && $log_filters['date_to'] !== ''
+    && $log_filters['date_from'] > $log_filters['date_to']) {
+    [$log_filters['date_from'], $log_filters['date_to']] = [$log_filters['date_to'], $log_filters['date_from']];
+}
+
+$log_filters['product'] = max(0, intval($_GET['log_product'] ?? 0));
+$raw_type = (string) ($_GET['log_type'] ?? '');
+$log_filters['type'] = in_array($raw_type, ['Stock_In', 'Stock_Out', 'Adjustment'], true) ? $raw_type : '';
+$log_filters['staff'] = max(0, intval($_GET['log_staff'] ?? 0));
+$log_q_raw = trim((string) ($_GET['log_q'] ?? ''));
+$log_filters['q'] = function_exists('mb_substr') ? mb_substr($log_q_raw, 0, 100) : substr($log_q_raw, 0, 100);
+$log_filters['sort'] = ((string) ($_GET['log_sort'] ?? '')) === 'asc' ? 'asc' : 'desc';
+$log_filters['page'] = max(1, intval($_GET['log_page'] ?? 1));
+
+$log_has_filters = ($log_filters['date_from'] !== '' || $log_filters['date_to'] !== ''
+    || $log_filters['product'] > 0 || $log_filters['type'] !== ''
+    || $log_filters['staff'] > 0 || $log_filters['q'] !== '');
+
+// Builds a tab-preserving URL for the filter form's pagination links.
+$log_url = static function (int $page) use ($log_filters) {
+    $params = ['tab' => 'logs'];
+    if ($log_filters['date_from'] !== '') $params['log_date_from'] = $log_filters['date_from'];
+    if ($log_filters['date_to'] !== '') $params['log_date_to'] = $log_filters['date_to'];
+    if ($log_filters['product'] > 0) $params['log_product'] = $log_filters['product'];
+    if ($log_filters['type'] !== '') $params['log_type'] = $log_filters['type'];
+    if ($log_filters['staff'] > 0) $params['log_staff'] = $log_filters['staff'];
+    if ($log_filters['q'] !== '') $params['log_q'] = $log_filters['q'];
+    $params['log_sort'] = $log_filters['sort'];
+    $params['log_page'] = $page;
+    return 'outlet_dashboard.php?' . http_build_query($params);
+};
+
 // 2. Handle POST Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -531,26 +592,132 @@ foreach ($unassigned_products as $up) {
 // 5. Fetch Active Orders for THIS Outlet (with their item lines)
 $orders = fetch_outlet_order_queue($conn, $outlet_id);
 
-// 6. Fetch Recent Inventory Audit Logs for Products Carried by THIS Outlet
-$logs = [];
+// 6. Fetch Inventory Audit Logs for THIS Outlet (filtered + paginated)
+$logs         = [];
+$log_total    = 0;
+$log_per_page = 30;
+$log_pages    = 1;
+
+$log_where_parts  = ['t.outlet_id = ?'];
+$log_where_types  = 'i';
+$log_where_params = [$outlet_id];
+
+if ($log_filters['product'] > 0) {
+    $log_where_parts[]  = 't.product_id = ?';
+    $log_where_types   .= 'i';
+    $log_where_params[] = $log_filters['product'];
+}
+if ($log_filters['type'] !== '') {
+    $log_where_parts[]  = 't.transaction_type = ?';
+    $log_where_types   .= 's';
+    $log_where_params[] = $log_filters['type'];
+}
+if ($log_filters['staff'] > 0) {
+    $log_where_parts[]  = 't.staff_user_id = ?';
+    $log_where_types   .= 'i';
+    $log_where_params[] = $log_filters['staff'];
+}
+if ($log_filters['date_from'] !== '') {
+    $log_where_parts[]  = 't.transaction_date >= ?';
+    $log_where_types   .= 's';
+    $log_where_params[] = $log_filters['date_from'] . ' 00:00:00';
+}
+if ($log_filters['date_to'] !== '') {
+    $log_where_parts[]  = 't.transaction_date <= ?';
+    $log_where_types   .= 's';
+    $log_where_params[] = $log_filters['date_to'] . ' 23:59:59';
+}
+if ($log_filters['q'] !== '') {
+    $log_like           = '%' . $log_filters['q'] . '%';
+    $log_where_parts[]  = '(p.product_name LIKE ? OR t.remarks LIKE ?)';
+    $log_where_types   .= 'ss';
+    $log_where_params[] = $log_like;
+    $log_where_params[] = $log_like;
+}
+$log_where_sql = implode(' AND ', $log_where_parts);
+
+// Total is computed with the same filters so pagination reflects the result set.
+$stmt_count = $conn->prepare("
+    SELECT COUNT(*) AS total
+    FROM inventory_transaction t
+    JOIN product p ON t.product_id = p.product_id
+    JOIN user u ON t.staff_user_id = u.user_id
+    WHERE $log_where_sql
+");
+if ($stmt_count) {
+    $stmt_count->bind_param($log_where_types, ...$log_where_params);
+    $stmt_count->execute();
+    $row_count = $stmt_count->get_result()->fetch_assoc();
+    $log_total = (int) ($row_count['total'] ?? 0);
+    $stmt_count->close();
+}
+
+$log_pages = max(1, (int) ceil($log_total / $log_per_page));
+$log_filters['page'] = min($log_filters['page'], $log_pages);
+$log_offset    = ($log_filters['page'] - 1) * $log_per_page;
+$log_order_sql = ($log_filters['sort'] === 'asc') ? 'ASC' : 'DESC';
+
 $stmt_log = $conn->prepare("
     SELECT t.transaction_id, t.transaction_type, t.quantity_changed, t.transaction_date, t.remarks,
            p.product_name, COALESCE(NULLIF(u.fullname, ''), u.username) AS staff_name
     FROM inventory_transaction t
     JOIN product p ON t.product_id = p.product_id
     JOIN user u ON t.staff_user_id = u.user_id
-    WHERE t.outlet_id = ?
-    ORDER BY t.transaction_date DESC
-    LIMIT 30
+    WHERE $log_where_sql
+    ORDER BY t.transaction_date $log_order_sql, t.transaction_id $log_order_sql
+    LIMIT ? OFFSET ?
 ");
 if ($stmt_log) {
-    $stmt_log->bind_param("i", $outlet_id);
+    $log_data_types  = $log_where_types . 'ii';
+    $log_data_params = $log_where_params;
+    $log_data_params[] = $log_per_page;
+    $log_data_params[] = $log_offset;
+    $stmt_log->bind_param($log_data_types, ...$log_data_params);
     $stmt_log->execute();
     $res_log = $stmt_log->get_result();
     while ($row = $res_log->fetch_assoc()) {
         $logs[] = $row;
     }
     $stmt_log->close();
+}
+
+// Dropdown options are scoped to values that actually appear in this outlet's logs.
+$log_products = [];
+$log_staff    = [];
+if ($active_tab === 'logs') {
+    $stmt_lp = $conn->prepare("
+        SELECT DISTINCT p.product_id, p.product_name
+        FROM inventory_transaction t
+        JOIN product p ON t.product_id = p.product_id
+        WHERE t.outlet_id = ?
+        ORDER BY p.product_name ASC
+    ");
+    if ($stmt_lp) {
+        $stmt_lp->bind_param('i', $outlet_id);
+        $stmt_lp->execute();
+        $res_lp = $stmt_lp->get_result();
+        while ($row_lp = $res_lp->fetch_assoc()) {
+            $log_products[] = $row_lp;
+        }
+        $stmt_lp->close();
+    }
+
+    $stmt_ls = $conn->prepare("
+        SELECT DISTINCT u.user_id, COALESCE(NULLIF(u.fullname, ''), u.username) AS staff_name
+        FROM inventory_transaction t
+        JOIN user u ON t.staff_user_id = u.user_id
+        WHERE t.outlet_id = ?
+        ORDER BY staff_name ASC
+    ");
+    if ($stmt_ls) {
+        $stmt_ls->bind_param('i', $outlet_id);
+        $stmt_ls->execute();
+        $res_ls = $stmt_ls->get_result();
+        while ($row_ls = $res_ls->fetch_assoc()) {
+            $log_staff[] = $row_ls;
+        }
+        $stmt_ls->close();
+    }
 }
 ?>
 <!DOCTYPE html>
@@ -780,10 +947,88 @@ if ($stmt_log) {
                 </div>
 
             <?php else: ?>
-                <h1 class="page-title" style="margin-bottom: 22px;">Inventory Audit Logs</h1>
+                <div class="header-row">
+                    <h1 class="page-title">Inventory Audit Logs</h1>
+                </div>
+
+                <form method="GET" action="outlet_dashboard.php" class="log-filter-bar" id="logFilterForm">
+                    <input type="hidden" name="tab" value="logs">
+                    <label class="log-filter-field">
+                        <span>Date from</span>
+                        <input type="date" name="log_date_from" value="<?php echo htmlspecialchars($log_filters['date_from'], ENT_QUOTES, 'UTF-8'); ?>">
+                    </label>
+                    <label class="log-filter-field">
+                        <span>Date to</span>
+                        <input type="date" name="log_date_to" value="<?php echo htmlspecialchars($log_filters['date_to'], ENT_QUOTES, 'UTF-8'); ?>">
+                    </label>
+                    <label class="log-filter-field">
+                        <span>Product</span>
+                        <select name="log_product">
+                            <option value="0">All products</option>
+                            <?php foreach ($log_products as $lp): ?>
+                                <option value="<?php echo intval($lp['product_id']); ?>" <?php echo $log_filters['product'] === (int) $lp['product_id'] ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($lp['product_name']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="log-filter-field">
+                        <span>Type</span>
+                        <select name="log_type">
+                            <option value="">All types</option>
+                            <?php foreach (['Stock_In', 'Stock_Out', 'Adjustment'] as $log_type_option): ?>
+                                <option value="<?php echo $log_type_option; ?>" <?php echo $log_filters['type'] === $log_type_option ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($log_type_option); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="log-filter-field">
+                        <span>Staff</span>
+                        <select name="log_staff">
+                            <option value="0">All staff</option>
+                            <?php foreach ($log_staff as $ls): ?>
+                                <option value="<?php echo intval($ls['user_id']); ?>" <?php echo $log_filters['staff'] === (int) $ls['user_id'] ? 'selected' : ''; ?>>
+                                    <?php echo htmlspecialchars($ls['staff_name']); ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label class="log-filter-field log-filter-search">
+                        <span>Search</span>
+                        <input type="search" name="log_q" value="<?php echo htmlspecialchars($log_filters['q'], ENT_QUOTES, 'UTF-8'); ?>" placeholder="Product or remarks">
+                    </label>
+                    <label class="log-filter-field">
+                        <span>Sort</span>
+                        <select name="log_sort">
+                            <option value="desc" <?php echo $log_filters['sort'] === 'desc' ? 'selected' : ''; ?>>Newest first</option>
+                            <option value="asc" <?php echo $log_filters['sort'] === 'asc' ? 'selected' : ''; ?>>Oldest first</option>
+                        </select>
+                    </label>
+                    <div class="log-filter-actions">
+                        <button type="submit" class="log-filter-apply">Apply</button>
+                        <a class="log-filter-clear" href="outlet_dashboard.php?tab=logs">Clear</a>
+                    </div>
+                </form>
+
+                <?php if ($log_total > 0 || $log_has_filters): ?>
+                    <p class="log-summary">
+                        <?php if ($log_total > 0): ?>
+                            Showing <?php echo (($log_filters['page'] - 1) * $log_per_page + 1); ?>–<?php echo min($log_filters['page'] * $log_per_page, $log_total); ?>
+                            of <?php echo $log_total; ?> <?php echo $log_has_filters ? 'matching logs' : 'stock adjustments'; ?>.
+                        <?php else: ?>
+                            0 logs match these filters.
+                        <?php endif; ?>
+                    </p>
+                <?php endif; ?>
 
                 <?php if (empty($logs)): ?>
-                    <p style="color: var(--text-muted);">No stock adjustments recorded yet.</p>
+                    <div class="log-empty">
+                        <p><?php echo $log_has_filters ? 'No stock adjustments match these filters.' : 'No stock adjustments recorded yet.'; ?></p>
+                        <?php if ($log_has_filters): ?>
+                            <a href="outlet_dashboard.php?tab=logs">Clear filters</a>
+                        <?php endif; ?>
+                    </div>
                 <?php else: ?>
                     <table class="log-table">
                         <thead>
@@ -811,6 +1056,22 @@ if ($stmt_log) {
                             <?php endforeach; ?>
                         </tbody>
                     </table>
+
+                    <?php if ($log_pages > 1): ?>
+                        <nav class="log-pagination" aria-label="Stock log pages">
+                            <?php if ($log_filters['page'] > 1): ?>
+                                <a class="log-page-btn" href="<?php echo htmlspecialchars($log_url($log_filters['page'] - 1), ENT_QUOTES, 'UTF-8'); ?>">&lsaquo; Prev</a>
+                            <?php else: ?>
+                                <span class="log-page-btn disabled">&lsaquo; Prev</span>
+                            <?php endif; ?>
+                            <span class="log-page-info">Page <?php echo $log_filters['page']; ?> of <?php echo $log_pages; ?></span>
+                            <?php if ($log_filters['page'] < $log_pages): ?>
+                                <a class="log-page-btn" href="<?php echo htmlspecialchars($log_url($log_filters['page'] + 1), ENT_QUOTES, 'UTF-8'); ?>">Next &rsaquo;</a>
+                            <?php else: ?>
+                                <span class="log-page-btn disabled">Next &rsaquo;</span>
+                            <?php endif; ?>
+                        </nav>
+                    <?php endif; ?>
                 <?php endif; ?>
             <?php endif; ?>
         </main>

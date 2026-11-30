@@ -134,6 +134,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Order cards expose a "Cancel Order" button in both the PHP and JS builders. It posts `action=cancel_order`, confirms first, and the server restores stock in a transaction.
 - `api/fetch_orders.php` mirrors the dashboard guard: no `user_id`, a non-Staff/Admin role, or an empty `outlet_id` returns HTTP 401 JSON. Admin accounts without an assigned outlet are intentionally unauthorized here.
 - Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. There is no `order_token` column; do not invent one.
+- The outlet Stock Logs tab is server-side filtered and paginated via GET params: `log_date_from`, `log_date_to`, `log_product`, `log_type`, `log_staff`, `log_q`, `log_sort`, `log_page`. All filters are validated/ignored when invalid, scoped to the session's `outlet_id`, and use prepared statements. Page size is 30; the dropdown options are distinct values from that outlet's logs. Pagination links preserve every active filter. The report is read-only, so no CSRF token is needed. Keep the Type column as plain text (no badges).
 
 ## UI conventions
 
