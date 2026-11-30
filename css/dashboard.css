@@ -122,6 +122,69 @@
     font-weight: 600;
 }
 
+/* Expandable sidebar group (Orders -> Orders / Order History) */
+.nav-group {
+    list-style: none;
+}
+
+.nav-group > summary.nav-parent {
+    list-style: none;
+    cursor: pointer;
+}
+
+.nav-group > summary.nav-parent::-webkit-details-marker {
+    display: none;
+}
+
+.nav-group > summary.nav-parent::marker {
+    content: "";
+}
+
+.nav-caret {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-muted);
+    transition: transform 0.2s;
+}
+
+.nav-group[open] > .nav-parent .nav-caret {
+    transform: rotate(90deg);
+}
+
+.nav-submenu {
+    display: flex;
+    flex-direction: column;
+}
+
+.nav-subitem {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 22px 10px 58px;
+    color: var(--text-dark);
+    text-decoration: none;
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: all 0.2s;
+}
+
+.nav-subitem:hover {
+    background-color: #DCE8F8;
+    color: var(--primary-blue);
+}
+
+.nav-subitem.active {
+    background-color: var(--primary-blue);
+    color: var(--white);
+    font-weight: 600;
+}
+
+.sidebar.collapsed .nav-submenu,
+.sidebar.collapsed .nav-caret {
+    display: none;
+}
+
 .nav-icon {
     font-size: 19px;
     min-width: 24px;

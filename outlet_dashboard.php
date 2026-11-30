@@ -34,7 +34,7 @@ if ($stmt_out) {
 }
 
 $active_tab = $_GET['tab'] ?? 'inventory';
-if (!in_array($active_tab, ['inventory', 'orders', 'logs'])) {
+if (!in_array($active_tab, ['inventory', 'orders', 'order_history', 'logs'])) {
     $active_tab = 'inventory';
 }
 
@@ -592,6 +592,12 @@ foreach ($unassigned_products as $up) {
 // 5. Fetch Active Orders for THIS Outlet (with their item lines)
 $orders = fetch_outlet_order_queue($conn, $outlet_id);
 
+// 5b. Fetch Completed / Cancelled orders for the read-only history tab.
+$order_history = [];
+if ($active_tab === 'order_history') {
+    $order_history = fetch_outlet_order_history($conn, $outlet_id);
+}
+
 // 6. Fetch Inventory Audit Logs for THIS Outlet (filtered + paginated)
 $logs         = [];
 $log_total    = 0;
@@ -752,10 +758,23 @@ if ($active_tab === 'logs') {
                 <span class="nav-icon">&#128230;</span>
                 <span class="nav-text">Inventory</span>
             </a>
-            <a href="?tab=orders" class="nav-item <?php echo $active_tab === 'orders' ? 'active' : ''; ?>">
-                <span class="nav-icon">&#128203;</span>
-                <span class="nav-text">Order Queue (<span id="orderQueueCount"><?php echo count($orders); ?></span>)</span>
-            </a>
+            <details class="nav-group" <?php echo in_array($active_tab, ['orders', 'order_history'], true) ? 'open' : ''; ?>>
+                <summary class="nav-item nav-parent">
+                    <span class="nav-icon">&#128203;</span>
+                    <span class="nav-text">Orders (<span id="orderQueueCount"><?php echo count($orders); ?></span>)</span>
+                    <span class="nav-caret" aria-hidden="true">&#9656;</span>
+                </summary>
+                <div class="nav-submenu">
+                    <a href="?tab=orders" class="nav-subitem <?php echo $active_tab === 'orders' ? 'active' : ''; ?>">
+                        <span class="nav-icon">&#128203;</span>
+                        <span class="nav-text">Orders</span>
+                    </a>
+                    <a href="?tab=order_history" class="nav-subitem <?php echo $active_tab === 'order_history' ? 'active' : ''; ?>">
+                        <span class="nav-icon">&#128214;</span>
+                        <span class="nav-text">Order History</span>
+                    </a>
+                </div>
+            </details>
             <a href="?tab=logs" class="nav-item <?php echo $active_tab === 'logs' ? 'active' : ''; ?>">
                 <span class="nav-icon">&#128221;</span>
                 <span class="nav-text">Stock Logs</span>
@@ -940,6 +959,51 @@ if ($active_tab === 'logs') {
                                         <input type="hidden" name="order_id" value="<?php echo intval($ord['order_id']); ?>">
                                         <button type="submit" class="btn-quick btn-cancel">Cancel Order</button>
                                     </form>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+
+            <?php elseif ($active_tab === 'order_history'): ?>
+                <h1 class="page-title" style="margin-bottom: 22px;">Order History</h1>
+
+                <div class="card-list" id="orderHistoryList">
+                    <?php if (empty($order_history)): ?>
+                        <p class="queue-empty">No completed or cancelled orders for <?php echo htmlspecialchars($outlet_name); ?> yet.</p>
+                    <?php else: ?>
+                        <?php foreach ($order_history as $ord): ?>
+                            <div class="item-card order-card" data-order-id="<?php echo intval($ord['order_id']); ?>">
+                                <div class="item-info">
+                                    <h3>
+                                        Order #<?php echo intval($ord['order_id']); ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
+                                        <span class="badge <?php echo $ord['order_status'] === 'Completed' ? 'badge-active' : 'badge-inactive'; ?>">
+                                            <?php echo htmlspecialchars($ord['order_status']); ?>
+                                        </span>
+                                        <?php if (!empty($ord['payment_status'])): ?>
+                                            <span class="badge <?php echo $ord['payment_status'] === 'Success' ? 'badge-active' : ($ord['payment_status'] === 'Refunded' ? 'badge-inactive' : 'badge-low'); ?>">
+                                                Payment: <?php echo htmlspecialchars($ord['payment_status']); ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </h3>
+                                    <p>
+                                        Method: <strong><?php echo htmlspecialchars($ord['fulfilment_method']); ?></strong> &bull;
+                                        Total: <strong>RM <?php echo number_format($ord['total_amount'], 2); ?></strong> &bull;
+                                        Placed: <?php echo htmlspecialchars($ord['order_date']); ?>
+                                    </p>
+                                    <ul class="order-items">
+                                        <?php if (empty($ord['items'])): ?>
+                                            <li class="order-items-empty">No item details available.</li>
+                                        <?php else: ?>
+                                            <?php foreach ($ord['items'] as $item): ?>
+                                                <li>
+                                                    <span class="order-item-name"><?php echo htmlspecialchars($item['product_name']); ?></span>
+                                                    <span class="order-item-qty">&times;<?php echo intval($item['quantity']); ?></span>
+                                                    <span class="order-item-price">RM <?php echo number_format($item['subtotal'], 2); ?></span>
+                                                </li>
+                                            <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    </ul>
                                 </div>
                             </div>
                         <?php endforeach; ?>
