@@ -150,6 +150,13 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Inline `onclick` handlers may pass PHP data (external JS cannot execute PHP).
   Prefer `json_encode(..., JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)`
   when embedding rows into attributes.
+- Dashboards are responsive. At `<=900px` the sidebar becomes an off-canvas
+  drawer (`dashboard.js` toggles `.mobile-open` + `body.nav-open`; the shared
+  `dashboard.css` block draws the backdrop), and at `<=600px` cards, toolbars,
+  log tables and modals adapt to phone widths. Bulk-add rows stack below 700px.
+  Responsive rules live at the bottom of `css/dashboard.css` and
+  `css/inventory.css`; `outlet.css` only re-lowers its own base spacing because
+  it loads last. Do not reintroduce fixed sidebar widths or single-line bulk rows.
 - Keep existing user changes and avoid broad rewrites of unrelated markup/CSS.
 
 ## Verification checklist

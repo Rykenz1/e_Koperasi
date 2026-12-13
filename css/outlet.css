@@ -108,17 +108,6 @@
     font-weight: 500;
 }
 
-/* --- Page header ---------------------------------------------------------- */
-.header-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 16px;
-    max-width: 960px;
-    margin-bottom: 22px;
-}
-
 /* --- Modal mode switcher tabs -------------------------------------------- */
 .modal-tabs {
     display: flex;
@@ -142,4 +131,30 @@
     background: var(--primary-blue);
     color: var(--white);
     border-color: var(--primary-blue);
+}
+
+/* --- Responsive overrides -------------------------------------------------
+   This file loads after the shared responsive blocks in dashboard.css and
+   inventory.css, so the outlet spacing overrides above must be lowered again
+   for tablet/phone widths. Inventory-list cards stay owned by inventory.css,
+   whose selectors are more specific than .item-card here. */
+@media (max-width: 900px) {
+    .main-content {
+        padding: 28px 24px 100px;
+    }
+}
+
+@media (max-width: 600px) {
+    .main-content {
+        padding: 20px 16px 96px;
+    }
+
+    .card-list {
+        gap: 12px;
+    }
+
+    .item-card {
+        padding: 16px;
+        gap: 12px;
+    }
 }
