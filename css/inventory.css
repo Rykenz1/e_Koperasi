@@ -287,6 +287,138 @@
     font-weight: 600;
 }
 
+/* --- Stock log filters + pagination --------------------------------------- */
+.log-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    max-width: 960px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+    background: var(--white);
+    border: 1px solid #D0E1F9;
+    border-radius: 12px;
+}
+
+.log-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.log-filter-field input,
+.log-filter-field select {
+    min-width: 140px;
+    padding: 8px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--text-dark);
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.log-filter-field input:focus,
+.log-filter-field select:focus {
+    outline: none;
+    border-color: var(--primary-blue);
+}
+
+.log-filter-search input {
+    min-width: 190px;
+}
+
+.log-filter-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.log-filter-apply {
+    padding: 9px 18px;
+    background: var(--primary-blue);
+    color: var(--white);
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.log-filter-apply:hover {
+    background: var(--accent-blue);
+}
+
+.log-filter-clear,
+.log-empty a {
+    color: var(--primary-blue);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.log-filter-clear:hover,
+.log-empty a:hover {
+    text-decoration: underline;
+}
+
+.log-summary {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.log-empty {
+    max-width: 960px;
+    padding: 40px 20px;
+    text-align: center;
+    background: var(--white);
+    border: 1px solid #D0E1F9;
+    border-radius: 12px;
+    color: var(--text-muted);
+}
+
+.log-empty p {
+    margin: 0 0 10px;
+}
+
+.log-pagination {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 960px;
+    margin-top: 16px;
+}
+
+.log-page-btn {
+    padding: 7px 14px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--primary-blue);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.log-page-btn:hover {
+    background: var(--light-blue-bg);
+}
+
+.log-page-btn.disabled {
+    color: #94A3B8;
+    cursor: default;
+}
+
+.log-page-info {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
 .compact-table th,
 .compact-table td {
     padding: 9px 12px;
@@ -660,3 +792,199 @@
 .combobox-panel[hidden] {
     display: none !important;
 }
+
+/* ==========================================================================
+   Responsive inventory UI
+   <=700px: modals fit the viewport and bulk rows stack into full-width fields.
+   <=600px: toolbars, chips, cards and tables adapt to phone widths.
+   ========================================================================== */
+
+@media (max-width: 700px) {
+    .modal-overlay {
+        padding: 16px;
+    }
+
+    .modal-box {
+        padding: 18px;
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+    }
+
+    .modal-box-bulk {
+        height: auto;
+        min-height: 0;
+        max-height: calc(100dvh - 32px);
+        overflow: hidden;
+    }
+
+    .modal-header {
+        margin-bottom: 14px;
+    }
+
+    .modal-header h2 {
+        font-size: 17px;
+    }
+
+    .bulk-hint {
+        font-size: 12px;
+        margin-bottom: 10px;
+    }
+
+    /* Delete + image + name share the first line; the rest stack below. */
+    .bulk-row {
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .bulk-row > .bulk-delete {
+        order: 1;
+        height: 48px;
+    }
+
+    .bulk-row > .bulk-thumb {
+        order: 2;
+    }
+
+    .bulk-row > .bulk-name {
+        order: 3;
+        flex: 1 1 calc(100% - 100px);
+    }
+
+    .bulk-row .combobox {
+        order: 4;
+        flex: 1 1 100%;
+    }
+
+    .bulk-row > .bulk-variant-field {
+        order: 6;
+        flex: 1 1 100%;
+    }
+
+    .bulk-row > .bulk-price {
+        order: 7;
+        flex: 1 1 100%;
+    }
+
+    .bulk-row > .dropzone-error {
+        order: 8;
+        position: static;
+        flex: 1 1 100%;
+        max-width: none;
+        margin: 0;
+    }
+
+    .bulk-actions {
+        gap: 10px;
+    }
+}
+
+@media (max-width: 600px) {
+    .toolbar {
+        gap: 10px;
+    }
+
+    .search-input {
+        flex: 1 1 100%;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .filter-select {
+        flex: 1 1 calc(50% - 5px);
+        min-width: 0;
+    }
+
+    .toolbar .filter-btn {
+        flex: 1 1 calc(50% - 5px);
+    }
+
+    .stats-bar {
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .stat-chip {
+        padding: 8px 12px;
+        font-size: 13px;
+    }
+
+    .filter-chips {
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .filter-chip {
+        padding: 7px 12px;
+        font-size: 12px;
+    }
+
+    .inventory-list .item-card {
+        padding: 14px;
+        gap: 12px;
+    }
+
+    .inventory-list .item-main {
+        flex: 1 1 100%;
+    }
+
+    .inventory-list .card-actions {
+        width: 100%;
+        margin-left: 0;
+        justify-content: flex-end;
+    }
+
+    .item-thumb {
+        width: 48px;
+        height: 48px;
+    }
+
+    .inventory-list .item-info h3 {
+        font-size: 15px;
+    }
+
+    .branch-stock-empty {
+        font-size: 13px;
+    }
+
+    /* Tables inside modals and the stock log scroll sideways on phones. */
+    .log-table {
+        display: block;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .log-table th,
+    .log-table td {
+        white-space: nowrap;
+    }
+
+    .log-filter-bar {
+        gap: 10px;
+        padding: 12px;
+    }
+
+    .log-filter-field,
+    .log-filter-search {
+        flex: 1 1 100%;
+    }
+
+    .log-filter-field input,
+    .log-filter-field select,
+    .log-filter-search input {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .log-filter-actions {
+        width: 100%;
+        justify-content: space-between;
+    }
+
+    .log-pagination {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+}
+

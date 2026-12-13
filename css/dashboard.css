@@ -25,6 +25,7 @@
     display: flex;
     align-items: center;
     gap: 15px;
+    min-width: 0;
 }
 
 .topbar-right {
@@ -32,6 +33,7 @@
     align-items: center;
     gap: 15px;
     font-size: 14px;
+    flex-shrink: 0;
 }
 
 .toggle-btn {
@@ -53,6 +55,10 @@
     font-size: 18px;
     font-weight: 600;
     letter-spacing: 0.3px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .logout-btn {
@@ -122,6 +128,69 @@
     font-weight: 600;
 }
 
+/* Expandable sidebar group (Orders -> Orders / Order History) */
+.nav-group {
+    list-style: none;
+}
+
+.nav-group > summary.nav-parent {
+    list-style: none;
+    cursor: pointer;
+}
+
+.nav-group > summary.nav-parent::-webkit-details-marker {
+    display: none;
+}
+
+.nav-group > summary.nav-parent::marker {
+    content: "";
+}
+
+.nav-caret {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-muted);
+    transition: transform 0.2s;
+}
+
+.nav-group[open] > .nav-parent .nav-caret {
+    transform: rotate(90deg);
+}
+
+.nav-submenu {
+    display: flex;
+    flex-direction: column;
+}
+
+.nav-subitem {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 22px 10px 58px;
+    color: var(--text-dark);
+    text-decoration: none;
+    font-size: 15px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: all 0.2s;
+}
+
+.nav-subitem:hover {
+    background-color: #DCE8F8;
+    color: var(--primary-blue);
+}
+
+.nav-subitem.active {
+    background-color: var(--primary-blue);
+    color: var(--white);
+    font-weight: 600;
+}
+
+.sidebar.collapsed .nav-submenu,
+.sidebar.collapsed .nav-caret {
+    display: none;
+}
+
 .nav-icon {
     font-size: 19px;
     min-width: 24px;
@@ -131,9 +200,21 @@
 /* Main Content Area */
 .main-content {
     flex-grow: 1;
+    min-width: 0;
     padding: 35px 45px 100px 45px;
     background-color: var(--white);
     position: relative;
+}
+
+/* Page header: title plus an optional trailing action (e.g. "View all branches") */
+.header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    max-width: 960px;
+    margin-bottom: 22px;
 }
 
 /* Card */
@@ -180,3 +261,157 @@
     background-color: var(--accent-blue);
     transform: scale(1.06);
 }
+
+/* ==========================================================================
+   Responsive dashboard chrome
+   <=900px: sidebar becomes an off-canvas drawer opened by the topbar toggle.
+   <=600px: phone spacing, wrapping cards and a smaller floating add button.
+   ========================================================================== */
+
+@media (max-width: 900px) {
+    .sidebar {
+        position: fixed;
+        top: 60px;
+        bottom: 0;
+        left: 0;
+        z-index: 950;
+        width: 260px;
+        padding-top: 16px;
+        overflow-y: auto;
+        transform: translateX(-100%);
+        transition: transform 0.25s ease;
+        box-shadow: 4px 0 18px rgba(15, 23, 42, 0.18);
+    }
+
+    .sidebar.mobile-open {
+        transform: translateX(0);
+    }
+
+    /* A desktop collapse state must not hide labels inside the drawer. */
+    .sidebar.collapsed {
+        width: 260px;
+    }
+
+    .sidebar.collapsed .nav-text {
+        display: inline;
+    }
+
+    .sidebar.collapsed .nav-submenu {
+        display: flex;
+    }
+
+    .sidebar.collapsed .nav-caret {
+        display: inline-block;
+    }
+
+    body.nav-open {
+        overflow: hidden;
+    }
+
+    body.nav-open::after {
+        content: "";
+        position: fixed;
+        top: 60px;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 940;
+        background-color: rgba(15, 23, 42, 0.45);
+    }
+
+    .main-content {
+        width: 100%;
+        padding: 28px 24px 100px;
+    }
+}
+
+@media (max-width: 600px) {
+    .topbar {
+        gap: 8px;
+        padding: 0 12px;
+    }
+
+    .brand-title {
+        font-size: 15px;
+    }
+
+    .topbar-right {
+        gap: 8px;
+        font-size: 13px;
+    }
+
+    /* Keep the Logout control; the greeting is redundant on phones. */
+    .topbar-right > span {
+        display: none;
+    }
+
+    .outlet-pill {
+        display: none;
+    }
+
+    .logout-btn {
+        padding: 6px 10px;
+    }
+
+    .main-content {
+        padding: 20px 16px 96px;
+    }
+
+    .page-title {
+        font-size: 22px;
+        margin-bottom: 18px;
+    }
+
+    .header-row {
+        gap: 10px;
+        margin-bottom: 16px;
+    }
+
+    .alert {
+        padding: 10px 14px;
+        font-size: 13px;
+    }
+
+    /* Let cards wrap their actions below the text instead of overflowing. */
+    .item-card {
+        flex-wrap: wrap;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 16px;
+    }
+
+    .item-info {
+        flex: 1 1 220px;
+        min-width: 0;
+    }
+
+    .item-info h3 {
+        flex-wrap: wrap;
+        gap: 6px;
+        font-size: 16px;
+    }
+
+    .item-info p {
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+
+    .card-actions {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        margin-left: auto;
+    }
+
+    .menu-wrapper {
+        margin-left: auto;
+    }
+
+    .fab-add {
+        bottom: 20px;
+        right: 18px;
+        width: 54px;
+        height: 54px;
+        font-size: 28px;
+    }
+}
+

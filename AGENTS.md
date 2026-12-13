@@ -129,11 +129,13 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Cart localStorage key: `ekoperasi_storefront_cart_v1`. It is scoped by outlet and account; switching outlets with items prompts first, logout clears it, and a successful payment clears it on the orders page.
 - Never trust cart prices or quantities: `checkout.php` revalidates both against the selected outlet's catalog.
 - Every state-changing POST (storefront and both dashboards) requires a CSRF token. Dashboards guard at the top of the POST block and render `csrf_field()` in each form; `js/outlet.js` reads `<meta name="csrf-token">` for the forms it rebuilds during polling.
+- The outlet sidebar "Orders" nav item is an expandable group with two sub-tabs: "Orders" (active queue) and "Order History" (read-only Completed/Cancelled orders for that outlet). The group opens automatically on either sub-tab.
 - The outlet order queue polls `api/fetch_orders.php` every 4 seconds from `js/outlet.js`. The sidebar `#orderQueueCount` badge updates on every tab; `#orderQueueList` exists only on the orders tab and is rebuilt only when its data signature changes (items included).
 - Order cards show required items expanded by default; the `.order-toggle` button collapses only that order, and collapsed order IDs are kept in a `Set` so the state survives poll rebuilds. The PHP cards and JS cards share `.order-card`, `.order-items`, `.order-item-name`, `.order-item-qty`, `.order-item-price`, and `.items-collapsed` markup/classes.
 - Order cards expose a "Cancel Order" button in both the PHP and JS builders. It posts `action=cancel_order`, confirms first, and the server restores stock in a transaction.
 - `api/fetch_orders.php` mirrors the dashboard guard: no `user_id`, a non-Staff/Admin role, or an empty `outlet_id` returns HTTP 401 JSON. Admin accounts without an assigned outlet are intentionally unauthorized here.
 - Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. There is no `order_token` column; do not invent one.
+- The outlet Stock Logs tab is server-side filtered and paginated via GET params: `log_date_from`, `log_date_to`, `log_product`, `log_type`, `log_staff`, `log_q`, `log_sort`, `log_page`. All filters are validated/ignored when invalid, scoped to the session's `outlet_id`, and use prepared statements. Page size is 30; the dropdown options are distinct values from that outlet's logs. Pagination links preserve every active filter. The report is read-only, so no CSRF token is needed. Keep the Type column as plain text (no badges).
 
 ## UI conventions
 
@@ -148,6 +150,13 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Inline `onclick` handlers may pass PHP data (external JS cannot execute PHP).
   Prefer `json_encode(..., JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)`
   when embedding rows into attributes.
+- Dashboards are responsive. At `<=900px` the sidebar becomes an off-canvas
+  drawer (`dashboard.js` toggles `.mobile-open` + `body.nav-open`; the shared
+  `dashboard.css` block draws the backdrop), and at `<=600px` cards, toolbars,
+  log tables and modals adapt to phone widths. Bulk-add rows stack below 700px.
+  Responsive rules live at the bottom of `css/dashboard.css` and
+  `css/inventory.css`; `outlet.css` only re-lowers its own base spacing because
+  it loads last. Do not reintroduce fixed sidebar widths or single-line bulk rows.
 - Keep existing user changes and avoid broad rewrites of unrelated markup/CSS.
 
 ## Verification checklist

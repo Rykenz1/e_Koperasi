@@ -30,7 +30,8 @@ stack and vanilla HTML/CSS/JS.
   - Per-outlet `localStorage` cart with quantity limits and outlet/account scoping.
   - Pickup-only checkout, simulated payment, retry/cancel, and order history.
 - Product image uploads with drag & drop and server-side validation.
-- Stock audit history (`inventory_transaction`) and low/out-of-stock indicators.
+- Stock audit history (`inventory_transaction`) with date range, product, type, staff and text filters plus pagination, and low/out-of-stock indicators.
+- Responsive admin and outlet dashboards: the sidebar becomes an off-canvas drawer, cards/toolbars stack, and modals and bulk-add rows fit phone screens.
 
 ## Requirements
 
