@@ -149,6 +149,9 @@ $conn->close();
     <div class="auth-link">
         Don't have an account? <a href="register.php">Register here</a>
     </div>
+    <div class="auth-link">
+        <a href="forgot_password.php">Forgot password?</a>
+    </div>
 </div>
 
 <script src="js/auth.js"></script>

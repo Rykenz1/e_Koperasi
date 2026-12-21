@@ -81,7 +81,7 @@ e_Koperasi/
 │   ├── dashboard.css   # Shared dashboard chrome: topbar, sidebar, cards, FAB
 │   ├── inventory.css   # Shared inventory cards, filters, badges, stock tables
 │   ├── outlet.css      # Outlet dashboard only (loads after the shared files)
-│   ├── auth.css        # login.php + register.php (self-contained)
+│   ├── auth.css        # login.php, register.php, forgot_password.php (self-contained)
 │   ├── storefront.css  # Shared storefront header, catalog, cards, cart drawer
 │   ├── checkout.css    # Checkout + simulated payment
 │   ├── orders.css      # Customer order history
@@ -111,6 +111,7 @@ e_Koperasi/
 ├── my_orders.php       # Customer order history
 ├── profile.php         # Account/profile settings for all roles
 ├── login.php
+├── forgot_password.php # Guest password reset (verify on-file details, set new password)
 ├── register.php
 ├── logout.php
 ├── admin_dashboard.php
@@ -181,6 +182,11 @@ Admin inventory URLs:
   `payment.php`, `my_orders.php`, and `profile.php`, and honors a safe redirect
   for all roles; otherwise Admin goes to `admin_dashboard.php`, Staff to
   `outlet_dashboard.php`, and Customer to `index.php`.
+- The login page links to `forgot_password.php`. There is no mail/SMTP setup, so
+  reset is self-service: the user enters the username, email, and phone number
+  on file; a matching row opens a 10-minute verified window to set a new
+  password. Wrong details give a generic error and repeated failures trigger a
+  short session cool-down. The user is not logged in after resetting.
 
 ### Live order queue
 
@@ -253,6 +259,7 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l payment.php
 /opt/lampp/bin/php -l my_orders.php
 /opt/lampp/bin/php -l login.php
+/opt/lampp/bin/php -l forgot_password.php
 /opt/lampp/bin/php -l register.php
 /opt/lampp/bin/php -l profile.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php

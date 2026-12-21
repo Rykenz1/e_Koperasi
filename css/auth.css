@@ -179,3 +179,15 @@ body {
     color: var(--primary-blue);
     font-weight: 600;
 }
+
+.auth-link + .auth-link {
+    margin-top: 8px;
+}
+
+/* Helper text (forgot_password.php) */
+.auth-hint {
+    margin: 0 0 15px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}

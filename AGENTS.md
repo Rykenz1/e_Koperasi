@@ -26,6 +26,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l payment.php
 /opt/lampp/bin/php -l my_orders.php
 /opt/lampp/bin/php -l login.php
+/opt/lampp/bin/php -l forgot_password.php
 /opt/lampp/bin/php -l register.php
 /opt/lampp/bin/php -l profile.php
 /opt/lampp/bin/php -l api/fetch_orders.php
@@ -50,6 +51,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | Path | Responsibility |
 | :--- | :--- |
 | `login.php`, `register.php`, `logout.php` | Authentication, session setup; safe redirect whitelist (`index.php`, `checkout.php`, `payment.php`, `my_orders.php`, `profile.php`) honored for all roles, otherwise role defaults |
+| `forgot_password.php` | Guest password reset in two steps: verify username + email + phone on file, then set a new password (CSRF, prepared statements, 10-minute verified window, session attempt throttle). No email/SMTP; does not log the user in |
 | `admin_dashboard.php` | Admin-only outlets, staff, and master inventory; POST handlers and all admin UI, including the bulk add-products repeater |
 | `outlet_dashboard.php` | Outlet-scoped inventory, stock adjustment, catalog assignment, orders/audit views |
 | `api/fetch_orders.php` | JSON feed of active paid orders (`Pending`/`Ready` with `payment_status = 'Success'`) for the session's outlet; RBAC + 401 for unauthorized callers |
@@ -153,7 +155,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - JS load order: `main.js` → `upload.js` → `dashboard.js` → page-specific file.
   Storefront pages use `main.js` → `storefront.js` → page-specific file; `storefront.js`
   must load before `checkout.js` and `orders.js`. Auth/profile pages (`login.php`,
-  `register.php`, `profile.php`) load `js/auth.js` directly for password visibility toggles.
+  `register.php`, `forgot_password.php`, `profile.php`) load `js/auth.js` directly
+  for password visibility toggles.
 - CSS load order: `style.css` → `dashboard.css` → `inventory.css` → page-specific CSS.
   Storefront pages use `style.css` → `storefront.css` → page-specific CSS.
 - Inline `onclick` handlers may pass PHP data (external JS cannot execute PHP).
