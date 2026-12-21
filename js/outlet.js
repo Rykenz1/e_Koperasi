@@ -28,6 +28,193 @@ function switchAddMode(mode) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// "From Catalog" picker: searchable combobox over the master products this
+// outlet does not carry yet. Mirrors the bulk-add combobox in js/admin.js but
+// is self-contained because the option source and selection rules differ.
+// ---------------------------------------------------------------------------
+(function initCatalogProductPicker() {
+    const picker = document.getElementById('catalogProductPicker');
+    if (!picker) return;
+
+    const products = Array.isArray(window.CATALOG_PRODUCTS) ? window.CATALOG_PRODUCTS : [];
+    const form = document.getElementById('existingProductForm');
+    const input = document.getElementById('catalogProductInput');
+    const hidden = document.getElementById('catalogProductValue');
+    const panel = document.getElementById('catalogProductPanel');
+    const optionsBox = document.getElementById('catalogProductOptions');
+    const hint = document.getElementById('catalogProductHint');
+    const defaultHint = hint ? hint.textContent.trim() : '';
+    const MAX_ROWS = 50;
+
+    let activeIndex = -1;
+    let rows = [];
+
+    function matches(query) {
+        const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (!terms.length) return products;
+        return products.filter(item => {
+            const haystack = (item.name + ' ' + item.group + ' ' + item.category).toLowerCase();
+            return terms.every(term => haystack.indexOf(term) !== -1);
+        });
+    }
+
+    function setActive(index, scroll) {
+        rows.forEach(row => row.button.classList.remove('is-active'));
+        activeIndex = index;
+        const row = rows[activeIndex];
+        if (!row) return;
+        row.button.classList.add('is-active');
+        if (scroll) row.button.scrollIntoView({ block: 'nearest' });
+    }
+
+    function selectItem(item) {
+        input.value = item.name;
+        hidden.value = String(item.id);
+        if (hint) {
+            hint.textContent = 'Selected \u00b7 RM ' + item.price +
+                (item.group ? ' \u00b7 ' + item.group : '') +
+                (item.category ? ' \u00b7 ' + item.category : '');
+            hint.classList.remove('catalog-hint-error');
+        }
+        closePanel();
+    }
+
+    function renderOptions(query) {
+        optionsBox.textContent = '';
+        rows = [];
+        activeIndex = -1;
+
+        const found = matches(query);
+        if (!found.length) {
+            const empty = document.createElement('div');
+            empty.className = 'combobox-empty';
+            empty.textContent = 'No catalog item matches this search.';
+            optionsBox.appendChild(empty);
+            return;
+        }
+
+        found.slice(0, MAX_ROWS).forEach(item => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'combobox-option catalog-option';
+            button.setAttribute('role', 'option');
+
+            const main = document.createElement('span');
+            main.className = 'catalog-option-main';
+            const name = document.createElement('span');
+            name.className = 'catalog-option-name';
+            name.textContent = item.name;
+            const price = document.createElement('span');
+            price.className = 'catalog-option-price';
+            price.textContent = 'RM ' + item.price;
+            main.appendChild(name);
+            main.appendChild(price);
+            button.appendChild(main);
+
+            const metaText = [item.group, item.category].filter(Boolean).join(' \u00b7 ');
+            if (metaText) {
+                const meta = document.createElement('span');
+                meta.className = 'catalog-option-meta';
+                meta.textContent = metaText;
+                button.appendChild(meta);
+            }
+
+            // Prevent the input from blurring before the click registers.
+            button.addEventListener('mousedown', event => event.preventDefault());
+            button.addEventListener('click', () => selectItem(item));
+
+            optionsBox.appendChild(button);
+            rows.push({ item, button });
+        });
+
+        if (found.length > MAX_ROWS) {
+            const more = document.createElement('div');
+            more.className = 'catalog-option-more';
+            more.textContent = 'Showing ' + MAX_ROWS + ' of ' + found.length + ' \u2014 keep typing to narrow.';
+            optionsBox.appendChild(more);
+        }
+    }
+
+    function positionPanel() {
+        panel.classList.remove('drop-up');
+        if (!form) return;
+        // The form is the modal's scroll container; flip the menu above the
+        // input when it would otherwise be clipped at the bottom.
+        const bounds = form.getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        const roomAbove = rect.top - bounds.top;
+        panel.classList.toggle('drop-up', rect.bottom > bounds.bottom && roomAbove > rect.height);
+    }
+
+    function openPanel() {
+        renderOptions(input.value);
+        panel.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        positionPanel();
+    }
+
+    function closePanel() {
+        panel.hidden = true;
+        panel.classList.remove('drop-up');
+        input.setAttribute('aria-expanded', 'false');
+        activeIndex = -1;
+    }
+
+    input.addEventListener('focus', openPanel);
+    input.addEventListener('click', () => {
+        if (panel.hidden) openPanel();
+    });
+
+    input.addEventListener('input', () => {
+        // A typed value is no longer a confirmed selection until picked.
+        hidden.value = '';
+        if (hint) {
+            hint.textContent = defaultHint;
+            hint.classList.remove('catalog-hint-error');
+        }
+        openPanel();
+    });
+
+    input.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (panel.hidden) openPanel();
+            if (!rows.length) return;
+            const delta = event.key === 'ArrowDown' ? 1 : -1;
+            const next = activeIndex === -1
+                ? (delta === 1 ? 0 : rows.length - 1)
+                : (activeIndex + delta + rows.length) % rows.length;
+            setActive(next, true);
+        } else if (event.key === 'Enter') {
+            if (!panel.hidden && rows[activeIndex]) {
+                event.preventDefault();
+                selectItem(rows[activeIndex].item);
+            }
+        } else if (event.key === 'Escape' && !panel.hidden) {
+            event.preventDefault();
+            closePanel();
+        }
+    });
+
+    document.addEventListener('click', event => {
+        if (!picker.contains(event.target)) closePanel();
+    });
+
+    if (form) {
+        form.addEventListener('submit', event => {
+            if (hidden.value) return;
+            event.preventDefault();
+            if (hint) {
+                hint.textContent = 'Choose a catalog product from the list first.';
+                hint.classList.add('catalog-hint-error');
+            }
+            input.focus();
+            openPanel();
+        });
+    }
+})();
+
 // Pre-fill Edit Inventory Item modal
 function openEditProductModal(product) {
     const grouped = parseInt(product.group_id, 10) > 0;

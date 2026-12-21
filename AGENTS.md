@@ -147,6 +147,13 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
   reopen flag; a full-page server error simply shows the page alert.
 - Admin does **not** distribute products to branches; branch staff add catalog items to their outlet.
 - Outlet staff may still create standalone products from the outlet dashboard.
+- The outlet add-item modal's "From Catalog" tab is a searchable combobox
+  (`#catalogProductPicker`), not a native `<select>`: `outlet_dashboard.php` emits the
+  unassigned master products as `window.CATALOG_PRODUCTS` JSON (name, group, category,
+  price) and `js/outlet.js` filters them client-side on all three fields. A hidden
+  `product_id` carries the chosen ID; both the picker and `assign_existing_product`
+  reject an empty selection. It reuses the `.combobox` CSS in `css/inventory.css` and
+  is self-contained (the admin bulk-add combobox in `js/admin.js` stays separate).
 - For grouped variants, outlet staff can edit only branch stock, reorder level, and availability.
   Name, category, price, and image are admin-managed and read-only at the outlet.
 - Admin inventory URLs:

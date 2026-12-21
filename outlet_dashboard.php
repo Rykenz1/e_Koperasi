@@ -200,6 +200,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->commit();
                 $message = "Catalog item added to this outlet's inventory.";
                 $msg_type = "success";
+            } else {
+                $message = "Please choose a catalog product from the list.";
+                $msg_type = "error";
             }
             $active_tab = 'inventory';
         }
@@ -677,9 +680,10 @@ $stmt_prod->close();
 $unassigned_products = [];
 $stmt_unassigned = $conn->prepare("
     SELECT p.product_id, p.product_name, p.price, p.group_id, p.variant_name,
-           g.group_name
+           g.group_name, c.category_name
     FROM product p
     LEFT JOIN product_group g ON g.group_id = p.group_id
+    LEFT JOIN category c ON c.category_id = p.category_id
     WHERE p.product_id NOT IN (
         SELECT product_id FROM outlet_inventory WHERE outlet_id = ?
     )
@@ -695,18 +699,17 @@ if ($stmt_unassigned) {
     $stmt_unassigned->close();
 }
 
-// Group catalog options by variant family so flavours sit together in the picker.
-$catalog_options_ungrouped = [];
-$catalog_options_grouped   = [];
+// Catalog picker payload for the "From Catalog" tab. The list is small enough
+// to embed as JSON, so the searchable combobox filters it client-side.
+$catalog_products = [];
 foreach ($unassigned_products as $up) {
-    $option = '<option value="' . intval($up['product_id']) . '">' .
-              htmlspecialchars($up['product_name']) .
-              ' (RM ' . number_format($up['price'], 2) . ')</option>';
-    if (!empty($up['group_name'])) {
-        $catalog_options_grouped[$up['group_name']][] = $option;
-    } else {
-        $catalog_options_ungrouped[] = $option;
-    }
+    $catalog_products[] = [
+        'id'       => intval($up['product_id']),
+        'name'     => $up['product_name'],
+        'group'    => $up['group_name'] ?? '',
+        'category' => $up['category_name'] ?? '',
+        'price'    => number_format((float) $up['price'], 2),
+    ];
 }
 
 // 5. Fetch Active Orders for THIS Outlet (with their item lines)
@@ -1406,19 +1409,24 @@ if ($active_tab === 'logs') {
                     <?php echo csrf_field(); ?>
                     <input type="hidden" name="action" value="assign_existing_product">
                     <div class="form-group">
-                        <label>Select Master Catalog Product *</label>
-                        <select name="product_id" required>
-                            <?php foreach ($catalog_options_grouped as $group_label => $options): ?>
-                                <optgroup label="<?php echo htmlspecialchars($group_label); ?>">
-                                    <?php echo implode('', $options); ?>
-                                </optgroup>
-                            <?php endforeach; ?>
-                            <?php if ($catalog_options_ungrouped): ?>
-                                <optgroup label="Other Products">
-                                    <?php echo implode('', $catalog_options_ungrouped); ?>
-                                </optgroup>
-                            <?php endif; ?>
-                        </select>
+                        <label for="catalogProductInput">Select Master Catalog Product *</label>
+                        <div class="combobox catalog-combobox" id="catalogProductPicker">
+                            <div class="combobox-field">
+                                <input type="text" class="combobox-input" id="catalogProductInput"
+                                       placeholder="Search by product, group or category"
+                                       autocomplete="off" role="combobox" aria-expanded="false"
+                                       aria-controls="catalogProductPanel" aria-autocomplete="list">
+                                <input type="hidden" name="product_id" id="catalogProductValue" value="">
+                                <span class="combobox-chevron" aria-hidden="true">&#9662;</span>
+                            </div>
+                            <div class="combobox-panel" id="catalogProductPanel" hidden>
+                                <div class="combobox-options" id="catalogProductOptions"
+                                     role="listbox" aria-label="Catalog products"></div>
+                            </div>
+                        </div>
+                        <small class="form-hint" id="catalogProductHint">
+                            Type to narrow the list of <?php echo count($catalog_products); ?> items.
+                        </small>
                     </div>
                     <div style="display: flex; gap: 12px;">
                         <div class="form-group" style="flex:1;">
@@ -1552,6 +1560,9 @@ if ($active_tab === 'logs') {
         </div>
     </div>
 
+    <script>
+        window.CATALOG_PRODUCTS = <?php echo json_encode($catalog_products, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+    </script>
     <script src="js/main.js"></script>
     <script src="js/upload.js"></script>
     <script src="js/dashboard.js"></script>

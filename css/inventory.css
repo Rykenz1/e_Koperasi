@@ -788,6 +788,60 @@
     font-size: 13px;
 }
 
+/* Searchable product picker in the outlet "From Catalog" tab */
+.catalog-combobox .combobox-panel {
+    max-height: 280px;
+}
+
+.catalog-option {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.catalog-option.is-active,
+.catalog-option.is-active:hover {
+    background: #E7F0FF;
+}
+
+.catalog-option-main {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.catalog-option-name {
+    font-weight: 600;
+    color: var(--text-dark);
+}
+
+.catalog-option-price {
+    color: var(--text-muted);
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.catalog-option-meta {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.catalog-option-more {
+    position: sticky;
+    bottom: 0;
+    padding: 8px 12px;
+    background: #F8FAFC;
+    border-top: 1px solid #E2E8F0;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.catalog-hint-error {
+    color: #B91C1C;
+    font-weight: 600;
+}
+
 .bulk-variant-field[hidden],
 .combobox-panel[hidden] {
     display: none !important;
