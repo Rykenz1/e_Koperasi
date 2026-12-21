@@ -2,6 +2,7 @@
 // checkout.php - Customer checkout
 require_once 'includes/db_connect.php';
 require_once 'includes/storefront_helpers.php';
+require_once 'includes/order_token_helpers.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role    = $_SESSION['role'] ?? '';
@@ -154,11 +155,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $audit_user_id = storefront_audit_user_id($conn, $outlet_id, $user_id);
 
+            // Capture the database timestamp once so the order date and the
+            // per-day token counter always use the same calendar day.
+            $now_result = $conn->query("SELECT NOW() AS order_now");
+            $now_row    = $now_result ? $now_result->fetch_assoc() : null;
+            if (!$now_row || empty($now_row['order_now'])) {
+                throw new RuntimeException('We could not place your order. Please try again.');
+            }
+            $order_now   = $now_row['order_now'];
+            $order_token = allocate_order_token($conn, $outlet_id, substr($order_now, 0, 10));
+
             $order_stmt = $conn->prepare(
-                "INSERT INTO orders (user_id, outlet_id, fulfilment_method, order_status, total_amount)
-                 VALUES (?, ?, 'Pickup', 'Pending', ?)"
+                "INSERT INTO orders (user_id, outlet_id, order_token, order_date, fulfilment_method, order_status, total_amount)
+                 VALUES (?, ?, ?, ?, 'Pickup', 'Pending', ?)"
             );
-            $order_stmt->bind_param('iid', $user_id, $outlet_id, $total);
+            $order_stmt->bind_param('iiisd', $user_id, $outlet_id, $order_token, $order_now, $total);
             $order_stmt->execute();
             $order_id = intval($conn->insert_id);
             $order_stmt->close();

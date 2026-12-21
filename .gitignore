@@ -437,6 +437,7 @@ uploads/*
 uploads/products/*
 !uploads/products/default.png
 !uploads/products/.htaccess
+db/*
 *.md
 !README.md
 !AGENTS.md

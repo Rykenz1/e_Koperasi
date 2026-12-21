@@ -32,6 +32,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l api/fetch_orders.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
 /opt/lampp/bin/php -l includes/order_queue_helpers.php
+/opt/lampp/bin/php -l includes/order_token_helpers.php
 
 # Serve from the repo root
 /opt/lampp/bin/php -S localhost:8000
@@ -41,6 +42,9 @@ sudo /opt/lampp/lampp start
 
 # Import schema (first setup)
 /opt/lampp/bin/mysql -uroot e_koperasi_db < e_koperasi_db.sql
+
+# Apply schema migrations that post-date an existing dump
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/001_order_tokens.sql
 ```
 
 `includes/db_connect.php` supports `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME`,
@@ -64,7 +68,9 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
 | `includes/upload_image.php` | Image validation, storage, and deletion |
 | `includes/storefront_helpers.php` | Outlet/catalog/stock/audit helpers; CSRF wrappers delegate to `csrf_helpers.php` |
-| `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines |
+| `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines and token labels |
+| `includes/order_token_helpers.php` | `allocate_order_token()` / `format_order_token()` for per-outlet daily pickup tokens |
+| `db/migrations/001_order_tokens.sql` | Adds `orders.order_token`, backfills existing orders, creates/seeds `order_token_counter` |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
@@ -99,7 +105,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Deleting a product that has order or stock-history rows is intentionally blocked by foreign keys.
 - `inventory_transaction` is the stock audit trail; writes to it must stay consistent with `outlet_inventory` changes.
 - Customer checkout is pickup only; `delivery.staff_delivery_id` is `UNIQUE`, so do not add delivery without schema work.
-- Checkout writes are transactional: lock `outlet_inventory` with `FOR UPDATE`, re-read prices from `product`, insert the order/items, decrement stock, and log `Stock_Out` with a branch Staff (or Admin) actor.
+- Checkout writes are transactional: lock `outlet_inventory` with `FOR UPDATE`, re-read prices from `product`, allocate the next `orders.order_token` from `order_token_counter` for that outlet/day, insert the order/items, decrement stock, and log `Stock_Out` with a branch Staff (or Admin) actor.
+- Order tokens are per outlet per calendar day, stored as `orders.order_token` (1–999) and displayed zero-padded (`001`–`999`). Different outlets may share the same token; `order_id` stays the internal key for actions, redirects, and audit remarks. `allocate_order_token()` must stay inside the checkout transaction (`order_token_counter` is locked until commit/rollback); never compute `MAX(order_token)+1` in application code. The counter caps each outlet at 999 tokens per day and rejects further checkout for that day.
 - `orders.order_status` and `payment.payment_status` are independent. A successful simulated payment sets payment `Success` but leaves the order `Pending`; only staff move it to `Ready`/`Completed`.
 - The outlet dashboard only allows `Pending → Ready` and `Ready → Completed`. `Cancelled` is never accepted by the generic status endpoint.
 - Cancelling an order restores stock and writes `Stock_In` audit rows in the same transaction as the `Cancelled` status change. Two paths do this: `payment.php` (customer, failed payment only) and `outlet_dashboard.php` `cancel_order` (staff, `Pending`/`Ready` only). A staff cancel also flips a `Success` payment to `Refunded`.
@@ -144,7 +151,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Order cards show required items expanded by default; the `.order-toggle` button collapses only that order, and collapsed order IDs are kept in a `Set` so the state survives poll rebuilds. The PHP cards and JS cards share `.order-card`, `.order-items`, `.order-item-name`, `.order-item-qty`, `.order-item-price`, and `.items-collapsed` markup/classes.
 - Order cards expose a "Cancel Order" button in both the PHP and JS builders. It posts `action=cancel_order`, confirms first, and the server restores stock in a transaction.
 - `api/fetch_orders.php` mirrors the dashboard guard: no `user_id`, a non-Staff/Admin role, or an empty `outlet_id` returns HTTP 401 JSON. Admin accounts without an assigned outlet are intentionally unauthorized here.
-- Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. There is no `order_token` column; do not invent one.
+- Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. Outlet queue/history cards, cancel confirms, and staff flash messages show the zero-padded `order_token_label` (`Order #005`), not `order_id`; `data-order-id`, item-list IDs, hidden `order_id` inputs, and polling identity still use `order_id`.
+- `api/fetch_orders.php` includes `order_token` and `order_token_label` for each order; `js/outlet.js` includes the label in its signature and card heading/cancel confirm.
 - The outlet Stock Logs tab is server-side filtered and paginated via GET params: `log_date_from`, `log_date_to`, `log_product`, `log_type`, `log_staff`, `log_q`, `log_sort`, `log_page`. All filters are validated/ignored when invalid, scoped to the session's `outlet_id`, and use prepared statements. Page size is 30; the dropdown options are distinct values from that outlet's logs. Pagination links preserve every active filter. The report is read-only, so no CSRF token is needed. Keep the Type column as plain text (no badges).
 
 ## UI conventions
@@ -203,8 +211,10 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - `mysqldump --routines` fails on this local MariaDB (`mysql.proc` column mismatch).
   Use plain `mysqldump -uroot --single-transaction e_koperasi_db`.
 - `e_koperasi_db.sql` and `run_php.sh` are gitignored. `includes/db_connect.php` is
-  tracked (it holds no secrets; config is env-driven). There is currently no `db/migrations/`
-  directory; keep schema changes in sync with `e_koperasi_db.sql` (or recreate migrations).
+  tracked (it holds no secrets; config is env-driven). Versioned migrations live in
+  `db/migrations/` (tracked by `.gitignore`); keep running databases and
+  `e_koperasi_db.sql` in sync with them.
+- `order_token_counter` needs the migration applied before running checkout code; the existing `orders.order_token` is `NOT NULL`, so an unmigrated DB fails checkout inserts.
 - `index.php` is now the public storefront; customer login defaults to it. A safe `?redirect=`
   is honored for all roles, with a whitelist of `index.php`, `checkout.php`, `payment.php`,
   `my_orders.php`, and `profile.php`.

@@ -57,6 +57,10 @@ sudo /opt/lampp/lampp start
   "CREATE DATABASE IF NOT EXISTS e_koperasi_db CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;"
 /opt/lampp/bin/mysql -uroot e_koperasi_db < e_koperasi_db.sql
 
+# Existing database upgrading an older dump:
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/001_order_tokens.sql
+
 # Serve the app from the repository root
 /opt/lampp/bin/php -S localhost:8000
 ```
@@ -117,6 +121,7 @@ e_Koperasi/
 ├── admin_dashboard.php
 ├── outlet_dashboard.php
 ├── e_koperasi_db.sql   # Local schema/data dump (gitignored)
+├── db/migrations/      # Versioned schema migrations (committed)
 ├── run_php.sh          # Local convenience launcher (gitignored)
 ├── AGENTS.md           # Guidance for coding agents
 └── README.md
@@ -135,6 +140,7 @@ Main tables:
 | `product` | Catalog products and variants |
 | `outlet_inventory` | Per-branch stock, reorder level, and availability |
 | `inventory_transaction` | Stock audit trail |
+| `order_token_counter` | Per-outlet, per-day allocator for 3-digit pickup tokens |
 | `orders`, `order_item`, `payment`, `delivery` | Order and fulfilment records |
 
 ### Product groups and variants
@@ -171,8 +177,11 @@ Admin inventory URLs:
   clearing; logging out clears it.
 - Checkout is pickup only (delivery is disabled because
   `delivery.staff_delivery_id` is `UNIQUE`). The server re-reads prices, locks
-  stock with `FOR UPDATE`, writes `order_item` plus `Stock_Out` audit rows, and
-  creates a `payment` row with status `Pending`.
+  stock with `FOR UPDATE`, allocates the next per-outlet daily order token
+  (`001`–`999`, reset each day per outlet) via `order_token_counter`, writes
+  `order_item` plus `Stock_Out` audit rows, and creates a `payment` row with
+  status `Pending`. The token is display-only; `order_id` remains the internal
+  key. Orders above 999 per outlet per day are rejected.
 - `payment.php` is a demo gateway: "Payment Successful" sets the payment to
   `Success` while the order stays `Pending`; "Payment Failed" leaves it
   `Pending` for retry. Cancelling after a failure sets the order to `Cancelled`,
@@ -202,9 +211,10 @@ Admin inventory URLs:
   `Show Items` button collapses just that order's list; collapsed orders are
   remembered across poll-driven rebuilds.
 - Polled cards mirror the server-rendered markup and submit the same
-  `update_order_status` POST (`Pending` → `Ready` → `Completed`). There is no
-  `order_token` field in the schema. `Pending` orders display as
-  "Pending prepare".
+  `update_order_status` POST (`Pending` → `Ready` → `Completed`). Order cards
+  in the active queue and history show the 3-digit `order_token` (for example
+  `Order #005`) instead of `order_id`; actions and polling still use `order_id`
+  internally. `Pending` orders display as "Pending prepare".
 - Order cards also expose a "Cancel Order" action (`action=cancel_order`) for
   `Pending`/`Ready` orders: it restores stock, writes `Stock_In` audit rows, and
   flips a `Success` payment to `Refunded`. The sidebar "Orders" group also has a

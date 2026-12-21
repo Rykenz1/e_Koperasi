@@ -354,18 +354,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
 
             $current_stmt = $conn->prepare(
-                "SELECT order_status FROM orders WHERE order_id = ? AND outlet_id = ? LIMIT 1"
+                "SELECT order_status, order_token FROM orders WHERE order_id = ? AND outlet_id = ? LIMIT 1"
             );
             $current_stmt->bind_param("ii", $order_id, $outlet_id);
             $current_stmt->execute();
             $current = $current_stmt->get_result()->fetch_assoc();
             $current_stmt->close();
+            $token_label = $current ? format_order_token($current['order_token']) : '';
 
             if (!$current) {
-                $message  = "Order #$order_id was not found for $outlet_name.";
+                $message  = "That order was not found for $outlet_name.";
                 $msg_type = "error";
             } elseif (!in_array($next_state, $allowed_transitions[$current['order_status']] ?? [], true)) {
-                $message  = "Order #$order_id cannot move from {$current['order_status']} to $next_state.";
+                $message  = "Order #$token_label cannot move from {$current['order_status']} to $next_state.";
                 $msg_type = "error";
             } else {
                 // The extra status predicate makes a double-submit a no-op.
@@ -377,10 +378,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt->execute();
 
                 if ($stmt->affected_rows !== 1) {
-                    $message  = "Order #$order_id changed while you were updating it. Please refresh.";
+                    $message  = "Order #$token_label changed while you were updating it. Please refresh.";
                     $msg_type = "error";
                 } else {
-                    $message  = "Order #$order_id marked as $next_state.";
+                    $message  = "Order #$token_label marked as $next_state.";
                     $msg_type = "success";
                 }
                 $stmt->close();
@@ -396,7 +397,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->begin_transaction();
 
                 $lock = $conn->prepare(
-                    "SELECT order_status FROM orders
+                    "SELECT order_status, order_token FROM orders
                      WHERE order_id = ? AND outlet_id = ? FOR UPDATE"
                 );
                 $lock->bind_param("ii", $order_id, $outlet_id);
@@ -405,11 +406,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $lock->close();
 
                 if (!$locked) {
-                    throw new RuntimeException("Order #$order_id was not found for $outlet_name.");
+                    throw new RuntimeException("That order was not found for $outlet_name.");
                 }
+                $token_label = format_order_token($locked['order_token']);
                 if (!in_array($locked['order_status'], ['Pending', 'Ready'], true)) {
                     throw new RuntimeException(
-                        "Order #$order_id is {$locked['order_status']} and can no longer be cancelled."
+                        "Order #$token_label is {$locked['order_status']} and can no longer be cancelled."
                     );
                 }
 
@@ -426,7 +428,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $items_stmt->close();
 
                 if (empty($items)) {
-                    throw new RuntimeException("Order #$order_id has no items to restore.");
+                    throw new RuntimeException("Order #$token_label has no items to restore.");
                 }
 
                 $restore = $conn->prepare(
@@ -480,7 +482,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $conn->commit();
 
-                $message  = "Order #$order_id cancelled and its stock restored.";
+                $message  = "Order #$token_label cancelled and its stock restored.";
                 $msg_type = "success";
             } catch (Throwable $exception) {
                 try {
@@ -904,7 +906,7 @@ if ($active_tab === 'logs') {
                             <div class="item-card order-card" data-order-id="<?php echo $ord['order_id']; ?>">
                                 <div class="item-info">
                                     <h3>
-                                        Order #<?php echo $ord['order_id']; ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
+                                        Order #<?php echo htmlspecialchars($ord['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
                                         <span class="badge <?php echo $ord['order_status'] === 'Ready' ? 'badge-active' : 'badge-low'; ?>">
                                             <?php echo htmlspecialchars($ord['order_status'] === 'Pending' ? 'Pending prepare' : $ord['order_status']); ?>
                                         </span>
@@ -954,7 +956,7 @@ if ($active_tab === 'logs') {
                                         </form>
                                     <?php endif; ?>
                                     <form method="POST"
-                                          onsubmit="return confirm('Cancel order #<?php echo intval($ord['order_id']); ?> and restore its stock?');">
+                                          onsubmit="return confirm('Cancel order #<?php echo htmlspecialchars($ord['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> and restore its stock?');">
                                         <?php echo csrf_field(); ?>
                                         <input type="hidden" name="action" value="cancel_order">
                                         <input type="hidden" name="order_id" value="<?php echo intval($ord['order_id']); ?>">
@@ -977,7 +979,7 @@ if ($active_tab === 'logs') {
                             <div class="item-card order-card" data-order-id="<?php echo intval($ord['order_id']); ?>">
                                 <div class="item-info">
                                     <h3>
-                                        Order #<?php echo intval($ord['order_id']); ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
+                                        Order #<?php echo htmlspecialchars($ord['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
                                         <span class="badge <?php echo $ord['order_status'] === 'Completed' ? 'badge-active' : 'badge-inactive'; ?>">
                                             <?php echo htmlspecialchars($ord['order_status']); ?>
                                         </span>

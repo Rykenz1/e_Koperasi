@@ -113,6 +113,7 @@ function filterInventory() {
     function signature(data) {
         return data.orders.map(order => [
             order.order_id,
+            order.order_token_label,
             order.order_status,
             order.order_date,
             order.fulfilment_method,
@@ -207,12 +208,13 @@ function filterInventory() {
         const card = document.createElement('div');
         card.className = 'item-card order-card';
         card.dataset.orderId = String(order.order_id);
+        const tokenLabel = order.order_token_label || '---';
 
         const info = document.createElement('div');
         info.className = 'item-info';
 
         const heading = document.createElement('h3');
-        heading.append('Order #' + order.order_id + ' \u2014 ' + order.customer_name + ' ');
+        heading.append('Order #' + tokenLabel + ' \u2014 ' + order.customer_name + ' ');
         const statusBadge = document.createElement('span');
         statusBadge.className = 'badge ' + (order.order_status === 'Ready' ? 'badge-active' : 'badge-low');
         statusBadge.textContent = order.order_status === 'Pending' ? 'Pending prepare' : order.order_status;
@@ -278,7 +280,7 @@ function filterInventory() {
             makeHiddenInput('order_id', order.order_id)
         );
         cancelForm.addEventListener('submit', function (event) {
-            if (!window.confirm('Cancel order #' + order.order_id + ' and restore its stock?')) {
+            if (!window.confirm('Cancel order #' + tokenLabel + ' and restore its stock?')) {
                 event.preventDefault();
             }
         });

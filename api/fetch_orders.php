@@ -33,6 +33,8 @@ foreach ($orders as $order) {
 
     $payload[] = [
         'order_id'          => $order['order_id'],
+        'order_token'       => $order['order_token'],
+        'order_token_label' => $order['order_token_label'],
         'order_date'        => $order['order_date'],
         'fulfilment_method' => $order['fulfilment_method'],
         'order_status'      => $order['order_status'],

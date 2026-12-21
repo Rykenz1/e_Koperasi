@@ -5,6 +5,7 @@
 // always describe the same orders.
 
 require_once __DIR__ . '/storefront_helpers.php';
+require_once __DIR__ . '/order_token_helpers.php';
 
 /**
  * Active (Pending/Ready) orders for one outlet, each with its item lines.
@@ -14,7 +15,7 @@ require_once __DIR__ . '/storefront_helpers.php';
 function fetch_outlet_order_queue($conn, int $outlet_id): array
 {
     $stmt = $conn->prepare("
-        SELECT o.order_id, o.order_date, o.fulfilment_method, o.order_status, o.total_amount,
+        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.order_status, o.total_amount,
                u.fullname AS customer_name,
                oi.order_item_id, oi.quantity, oi.unit_price, oi.subtotal,
                pr.product_id, pr.product_name, pr.variant_name, g.group_name
@@ -45,6 +46,9 @@ function fetch_outlet_order_queue($conn, int $outlet_id): array
         if (!isset($orders[$order_id])) {
             $orders[$order_id] = [
                 'order_id'          => $order_id,
+                'outlet_id'         => intval($row['outlet_id']),
+                'order_token'       => intval($row['order_token']),
+                'order_token_label' => format_order_token($row['order_token']),
                 'order_date'        => $row['order_date'],
                 'fulfilment_method' => $row['fulfilment_method'],
                 'order_status'      => $row['order_status'],
@@ -75,7 +79,7 @@ function fetch_outlet_order_queue($conn, int $outlet_id): array
 function fetch_outlet_order_history($conn, int $outlet_id): array
 {
     $stmt = $conn->prepare("
-        SELECT o.order_id, o.order_date, o.fulfilment_method, o.order_status, o.total_amount,
+        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.order_status, o.total_amount,
                u.fullname AS customer_name,
                p.payment_method, p.payment_status,
                oi.order_item_id, oi.quantity, oi.unit_price, oi.subtotal,
@@ -105,6 +109,9 @@ function fetch_outlet_order_history($conn, int $outlet_id): array
         if (!isset($orders[$order_id])) {
             $orders[$order_id] = [
                 'order_id'          => $order_id,
+                'outlet_id'         => intval($row['outlet_id']),
+                'order_token'       => intval($row['order_token']),
+                'order_token_label' => format_order_token($row['order_token']),
                 'order_date'        => $row['order_date'],
                 'fulfilment_method' => $row['fulfilment_method'],
                 'order_status'      => $row['order_status'],
