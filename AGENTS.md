@@ -49,6 +49,7 @@ sudo /opt/lampp/lampp start
 # Apply schema migrations that post-date an existing dump
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/001_order_tokens.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/002_delivery_system.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/003_username_case_sensitive.sql
 ```
 
 `includes/db_connect.php` supports `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME`,
@@ -79,6 +80,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `includes/delivery_helpers.php` | Delivery fee constant/helper, status labels/badges, outlet Delivery staff lookup, and dashboard job queries |
 | `db/migrations/001_order_tokens.sql` | Adds `orders.order_token`, backfills existing orders, creates/seeds `order_token_counter` |
 | `db/migrations/002_delivery_system.sql` | Adds `Delivery` role, `orders.delivery_fee`, nullable `delivery.staff_delivery_id`, and drops the old UNIQUE key |
+| `db/migrations/003_username_case_sensitive.sql` | Switches `user.username` to a binary (`utf8mb4_bin`) collation so username matches are case-sensitive while email matches stay case-insensitive |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
@@ -122,7 +124,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Delivery lifecycle: paid order `Pending` → outlet staff mark `Ready`; staff assign/reassign a same-outlet Delivery account while delivery is `Pending`/`Assigned` (`assign_delivery`), or a Delivery account atomically claims an unassigned `Ready` paid job (`claim_delivery`, conditional UPDATE so only one wins); courier moves `Assigned` → `Out_Of_Delivery` (`start_delivery`) → `Delivered` (`mark_delivered`, sets `date_of_delivery = NOW()` and `orders.order_status = 'Completed'` in the same transaction). Ownership/outlet/status checks must stay inside transactions with `FOR UPDATE` locks.
 - The outlet generic status endpoint allows `Pending → Ready` for all orders, and `Ready → Completed` only for Pickup orders; Delivery orders cannot be completed by outlet staff. Outlet cancellation is allowed only while order is `Pending`/`Ready` and delivery is not `Out_Of_Delivery`/`Delivered`. Cancelling restores stock and writes `Stock_In` audit rows in the same transaction as `Cancelled`; it also flips a `Success` payment to `Refunded` and deletes the linked `delivery` row. Both `payment.php` (customer failed payment) and `outlet_dashboard.php` `cancel_order` delete the delivery row; fee is refunded through the payment amount.
 - `api/fetch_deliveries.php` returns `mine`, `available`, `history`, and `counts` for the Delivery session's outlet; the available pool and its API entries must hide customer name, phone, room number, and items until claimed. `js/delivery.js` mirrors the PHP card markup and never uses `innerHTML` with DB data.
-- `user.username` is `UNIQUE` (`uq_username`). `login.php` matches on `email OR username`, so duplicate usernames would make login non-deterministic.
+- `user.username` is `UNIQUE` (`uq_username`) and case-sensitive (`utf8mb4_bin`). `login.php` matches on `email OR username`; email matching stays case-insensitive while username matching is case-sensitive, and the explicit `CONVERT(... USING utf8mb4) COLLATE utf8mb4_bin` keeps that true even before the migration is applied. Duplicate usernames would still make login non-deterministic.
 
 ## Current behavior that must be preserved
 

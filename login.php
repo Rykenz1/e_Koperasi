@@ -53,7 +53,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $error = "Please enter both your email/username and password.";
     } else {
         // 3. Query the `user` table using prepared statements
-        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role FROM user WHERE email = ? OR username = ? LIMIT 1");
+        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role FROM user WHERE email = ? OR username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin LIMIT 1");
         $stmt->bind_param("ss", $login_id, $login_id);
         $stmt->execute();
         $result = $stmt->get_result();

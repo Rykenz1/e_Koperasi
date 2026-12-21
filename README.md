@@ -74,6 +74,8 @@ sudo /opt/lampp/lampp start
   < db/migrations/001_order_tokens.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/002_delivery_system.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/003_username_case_sensitive.sql
 
 # Serve the app from the repository root
 /opt/lampp/bin/php -S localhost:8000
@@ -374,6 +376,8 @@ For the live queue, check the endpoint as a guest/customer (401) and as staff
 - Delivery accounts are outlet-bound and use the dedicated `Delivery` role; the
   delivery migration must be applied before checkout inserts delivery rows or
   admin creates Delivery accounts.
+- Usernames are case-sensitive (`003_username_case_sensitive.sql` sets
+  `user.username` to `utf8mb4_bin`); emails remain case-insensitive.
 - The `localStorage` cart is client-side only. Server prices and stock are
   always revalidated in `checkout.php`, so tampered cart data cannot change
   totals or oversell stock.
