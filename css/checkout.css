@@ -110,6 +110,32 @@
     line-height: 1.4;
 }
 
+.delivery-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #E2E8F0;
+}
+
+.delivery-fields[hidden] {
+    display: none;
+}
+
+.checkout-fee-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 12px;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.checkout-fee-row[hidden] {
+    display: none;
+}
+
 .contact-summary {
     display: grid;
     gap: 4px;
@@ -212,6 +238,12 @@
     color: #1E40AF;
     font-size: 13px;
     line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+    .delivery-fields {
+        grid-template-columns: 1fr;
+    }
 }
 
 /* --- Payment simulation --------------------------------------------------- */

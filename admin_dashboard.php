@@ -182,10 +182,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $email     = trim($_POST['email']);
         $phone     = trim($_POST['phone_number']);
         $password  = $_POST['password'];
-        $role      = $_POST['role'] === 'Admin' ? 'Admin' : 'Staff';
-        $outlet_id = ($role === 'Staff' && !empty($_POST['outlet_id'])) ? intval($_POST['outlet_id']) : null;
+        $allowed_roles = ['Admin', 'Staff', 'Delivery'];
+        $role      = in_array($_POST['role'] ?? '', $allowed_roles, true) ? $_POST['role'] : 'Staff';
+        $outlet_id = (in_array($role, ['Staff', 'Delivery'], true) && !empty($_POST['outlet_id']))
+            ? intval($_POST['outlet_id'])
+            : null;
 
-        if (!empty($username) && !empty($email) && !empty($password)) {
+        if (in_array($role, ['Staff', 'Delivery'], true) && !$outlet_id) {
+            $message = "Choose an outlet for a $role account.";
+            $msg_type = "error";
+        } elseif (!empty($username) && !empty($email) && !empty($password)) {
             $hashed = password_hash($password, PASSWORD_DEFAULT);
             $stmt = $conn->prepare("INSERT INTO user (outlet_id, username, fullname, email, password, phone_number, role) VALUES (?, ?, ?, ?, ?, ?, ?)");
             $stmt->bind_param("issssss", $outlet_id, $username, $fullname, $email, $hashed, $phone, $role);
@@ -205,16 +211,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($action === 'delete_staff') {
         $uid = intval($_POST['user_id']);
         if ($uid !== intval($_SESSION['user_id'])) { // Prevent self-deletion
-            $stmt = $conn->prepare("DELETE FROM user WHERE user_id = ? AND role IN ('Staff', 'Admin')");
-            $stmt->bind_param("i", $uid);
-            if ($stmt->execute()) {
-                $message = "Staff account removed.";
-                $msg_type = "success";
-            } else {
-                $message = "Cannot delete staff with existing order/inventory records.";
+            try {
+                $stmt = $conn->prepare("DELETE FROM user WHERE user_id = ? AND role IN ('Staff', 'Delivery', 'Admin')");
+                $stmt->bind_param("i", $uid);
+                if ($stmt->execute()) {
+                    $message = "Staff account removed.";
+                    $msg_type = "success";
+                } else {
+                    $message = "Cannot delete staff with existing order/delivery/inventory records.";
+                    $msg_type = "error";
+                }
+                $stmt->close();
+            } catch (mysqli_sql_exception $e) {
+                error_log('Admin delete staff error: ' . $e->getMessage());
+                $message = "Cannot delete staff with existing order/delivery/inventory records.";
                 $msg_type = "error";
             }
-            $stmt->close();
         }
         $active_tab = 'staffs';
     }
@@ -995,7 +1007,7 @@ $res_staffs = $conn->query("
     SELECT u.user_id, u.username, u.fullname, u.email, u.phone_number, u.role, u.outlet_id, o.outlet_name 
     FROM user u 
     LEFT JOIN outlet o ON u.outlet_id = o.outlet_id 
-    WHERE u.role IN ('Staff', 'Admin') 
+    WHERE u.role IN ('Staff', 'Delivery', 'Admin')
     ORDER BY u.role ASC, u.user_id ASC
 ");
 if ($res_staffs) {
@@ -1025,8 +1037,8 @@ if ($res_staffs) {
         </div>
         <div class="topbar-right">
             <span>Welcome, <?php echo htmlspecialchars($_SESSION['fullname']); ?></span>
+            <a href="profile.php" class="logout-btn">Profile</a>
             <button type="button" class="logout-btn" onclick="openModal('logoutModal')">Logout</button>
-            <!-- <a href="logout.php" class="logout-btn">Logout</a> -->
         </div>
     </header>
 
@@ -1721,12 +1733,13 @@ if ($res_staffs) {
                     <label>Role *</label>
                     <select name="role" id="staff_role_select" onchange="toggleOutletDropdown()">
                         <option value="Staff">Staff (Assigned to Outlet)</option>
+                        <option value="Delivery">Delivery Staff (Assigned to Outlet)</option>
                         <option value="Admin">Superadmin (All Outlets)</option>
                     </select>
                 </div>
                 <div class="form-group" id="outlet_assign_group">
                     <label>Assign to Outlet *</label>
-                    <select name="outlet_id">
+                    <select name="outlet_id" id="staff_outlet_select" required>
                         <?php foreach ($outlets as $o): ?>
                             <option value="<?php echo $o['outlet_id']; ?>">
                                 <?php echo htmlspecialchars($o['outlet_name']); ?>

@@ -40,7 +40,12 @@ function parseTo24Hour(timeStr) {
 function toggleOutletDropdown() {
     const role = document.getElementById('staff_role_select').value;
     const outletGroup = document.getElementById('outlet_assign_group');
-    outletGroup.style.display = (role === 'Staff') ? 'block' : 'none';
+    const outletSelect = document.getElementById('staff_outlet_select');
+    const needsOutlet = (role === 'Staff' || role === 'Delivery');
+    outletGroup.style.display = needsOutlet ? 'block' : 'none';
+    if (outletSelect) {
+        outletSelect.required = needsOutlet;
+    }
 }
 
 // --- BULK ADD PRODUCTS -----------------------------------------------------

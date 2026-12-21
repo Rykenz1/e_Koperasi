@@ -85,6 +85,69 @@ body {
     background-color: var(--accent-blue);
 }
 
+/* Password visibility toggle */
+.password-field {
+    position: relative;
+}
+
+.password-field input[type="password"],
+.password-field input[type="text"] {
+    padding-right: 42px;
+}
+
+.auth-container .password-toggle {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: #666;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+.auth-container .password-toggle:hover {
+    background: transparent;
+    color: var(--primary-blue);
+}
+
+.auth-container .password-toggle:focus-visible {
+    outline: 2px solid var(--primary-blue);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+.password-toggle svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.password-toggle .icon-eye-off {
+    display: none;
+}
+
+.password-toggle.is-visible .icon-eye {
+    display: none;
+}
+
+.password-toggle.is-visible .icon-eye-off {
+    display: block;
+}
+
 /* Alerts */
 .auth-container .alert {
     padding: 10px;
@@ -115,4 +178,16 @@ body {
 .auth-link a {
     color: var(--primary-blue);
     font-weight: 600;
+}
+
+.auth-link + .auth-link {
+    margin-top: 8px;
+}
+
+/* Helper text (forgot_password.php) */
+.auth-hint {
+    margin: 0 0 15px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-muted);
 }

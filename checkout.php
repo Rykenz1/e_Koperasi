@@ -2,6 +2,8 @@
 // checkout.php - Customer checkout
 require_once 'includes/db_connect.php';
 require_once 'includes/storefront_helpers.php';
+require_once 'includes/order_token_helpers.php';
+require_once 'includes/delivery_helpers.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role    = $_SESSION['role'] ?? '';
@@ -18,7 +20,13 @@ if (!$user_id) {
 }
 
 if ($role !== 'Customer') {
-    header('Location: ' . ($role === 'Admin' ? 'admin_dashboard.php' : 'outlet_dashboard.php'));
+    if ($role === 'Admin') {
+        header('Location: admin_dashboard.php');
+    } elseif ($role === 'Delivery') {
+        header('Location: delivery_dashboard.php');
+    } else {
+        header('Location: outlet_dashboard.php');
+    }
     exit();
 }
 
@@ -35,6 +43,12 @@ $selected_payment = $_POST['payment_method'] ?? 'FPX';
 if (!in_array($selected_payment, ['FPX', 'E_WALLET', 'CARD'], true)) {
     $selected_payment = 'FPX';
 }
+$selected_fulfilment = $_POST['fulfilment_method'] ?? 'Pickup';
+if (!in_array($selected_fulfilment, ['Pickup', 'Delivery'], true)) {
+    $selected_fulfilment = 'Pickup';
+}
+$hostel_block = trim((string)($_POST['hostel_block'] ?? ''));
+$room_number  = trim((string)($_POST['room_number'] ?? ''));
 
 $customer = [
     'fullname'     => $_SESSION['fullname'] ?? $_SESSION['username'] ?? 'Customer',
@@ -61,8 +75,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $fulfilment_method = $_POST['fulfilment_method'] ?? 'Pickup';
-    if ($fulfilment_method !== 'Pickup') {
-        $errors[] = 'Delivery is not available yet. Please choose pickup.';
+    if (!in_array($fulfilment_method, ['Pickup', 'Delivery'], true)) {
+        $errors[] = 'Please choose Pickup or Delivery.';
+        $fulfilment_method = 'Pickup';
+        $selected_fulfilment = 'Pickup';
+    }
+
+    if ($fulfilment_method === 'Delivery') {
+        if ($hostel_block === '' || $room_number === '') {
+            $errors[] = 'Hostel block and room number are required for delivery.';
+        } elseif (strlen($hostel_block) > 100 || strlen($room_number) > 10) {
+            $errors[] = 'The delivery address is too long.';
+        }
+    } else {
+        $hostel_block = '';
+        $room_number  = '';
     }
 
     if (!in_array($selected_payment, ['FPX', 'E_WALLET', 'CARD'], true)) {
@@ -152,16 +179,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Your cart is empty.');
             }
 
+            $delivery_fee = delivery_fee_for_method($fulfilment_method);
+            $total       += $delivery_fee;
+
             $audit_user_id = storefront_audit_user_id($conn, $outlet_id, $user_id);
 
+            // Capture the database timestamp once so the order date and the
+            // per-day token counter always use the same calendar day.
+            $now_result = $conn->query("SELECT NOW() AS order_now");
+            $now_row    = $now_result ? $now_result->fetch_assoc() : null;
+            if (!$now_row || empty($now_row['order_now'])) {
+                throw new RuntimeException('We could not place your order. Please try again.');
+            }
+            $order_now   = $now_row['order_now'];
+            $order_token = allocate_order_token($conn, $outlet_id, substr($order_now, 0, 10));
+
             $order_stmt = $conn->prepare(
-                "INSERT INTO orders (user_id, outlet_id, fulfilment_method, order_status, total_amount)
-                 VALUES (?, ?, 'Pickup', 'Pending', ?)"
+                "INSERT INTO orders (user_id, outlet_id, order_token, order_date, fulfilment_method, order_status, total_amount, delivery_fee)
+                 VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?)"
             );
-            $order_stmt->bind_param('iid', $user_id, $outlet_id, $total);
+            $order_stmt->bind_param('iiissdd', $user_id, $outlet_id, $order_token, $order_now, $fulfilment_method, $total, $delivery_fee);
             $order_stmt->execute();
             $order_id = intval($conn->insert_id);
             $order_stmt->close();
+
+            if ($fulfilment_method === 'Delivery') {
+                $delivery_stmt = $conn->prepare(
+                    "INSERT INTO delivery (order_id, hostel_block, room_number, staff_delivery_id, delivery_status)
+                     VALUES (?, ?, ?, NULL, 'Pending')"
+                );
+                $delivery_stmt->bind_param('iss', $order_id, $hostel_block, $room_number);
+                $delivery_stmt->execute();
+                $delivery_stmt->close();
+            }
 
             $item_stmt = $conn->prepare(
                 "INSERT INTO order_item (order_id, product_id, quantity, unit_price, subtotal)
@@ -242,6 +292,7 @@ $storefront_config = [
     'cartKey'      => STOREFRONT_CART_KEY,
     'defaultImage' => PRODUCT_IMAGE_DEFAULT,
     'catalog'      => $stock_map,
+    'deliveryFee'  => DELIVERY_FEE,
 ];
 ?>
 <!DOCTYPE html>
@@ -265,6 +316,7 @@ $storefront_config = [
         <nav class="store-nav" aria-label="Checkout navigation">
             <span class="store-user">Hi, <?php echo htmlspecialchars($customer['fullname']); ?></span>
             <a class="store-nav-link" href="my_orders.php">My Orders</a>
+            <a class="store-nav-link" href="profile.php">Profile</a>
             <a class="store-nav-link" href="logout.php" data-storefront-logout>Logout</a>
         </nav>
     </div>
@@ -274,7 +326,7 @@ $storefront_config = [
     <div class="checkout-heading">
         <a class="back-link" href="<?php echo htmlspecialchars($store_url, ENT_QUOTES, 'UTF-8'); ?>">&larr; Back to storefront</a>
         <h1>Checkout</h1>
-        <p>Pickup from <strong><?php echo htmlspecialchars($selected_outlet['outlet_name']); ?></strong> &middot; <?php echo htmlspecialchars($selected_outlet['location'] ?: 'On campus'); ?></p>
+        <p>Order from <strong><?php echo htmlspecialchars($selected_outlet['outlet_name']); ?></strong> &middot; <?php echo htmlspecialchars($selected_outlet['location'] ?: 'On campus'); ?></p>
     </div>
 
     <noscript>
@@ -297,22 +349,39 @@ $storefront_config = [
         <div class="checkout-layout">
             <div class="checkout-main-column">
                 <section class="checkout-panel">
-                    <h2>Pickup details</h2>
+                    <h2>Fulfilment details</h2>
                     <div class="option-grid">
                         <label class="option-card">
-                            <input type="radio" name="fulfilment_method" value="Pickup" checked>
+                            <input type="radio" name="fulfilment_method" value="Pickup" <?php echo $selected_fulfilment === 'Pickup' ? 'checked' : ''; ?>>
                             <span>
                                 <span class="option-title">Pickup</span>
                                 <span class="option-desc">Collect your order at the counter.</span>
                             </span>
                         </label>
-                        <label class="option-card is-disabled">
-                            <input type="radio" name="fulfilment_method" value="Delivery" disabled>
+                        <label class="option-card">
+                            <input type="radio" name="fulfilment_method" value="Delivery" <?php echo $selected_fulfilment === 'Delivery' ? 'checked' : ''; ?>>
                             <span>
                                 <span class="option-title">Delivery</span>
-                                <span class="option-desc">Coming soon for campus hostels.</span>
+                                <span class="option-desc">Sent to your hostel for <?php echo storefront_money(DELIVERY_FEE); ?>.</span>
                             </span>
                         </label>
+                    </div>
+
+                    <div class="delivery-fields" id="deliveryFields" <?php echo $selected_fulfilment === 'Delivery' ? '' : 'hidden'; ?>>
+                        <div class="form-group">
+                            <label for="hostelBlock">Hostel Block *</label>
+                            <input type="text" id="hostelBlock" name="hostel_block" maxlength="100"
+                                   value="<?php echo htmlspecialchars($hostel_block, ENT_QUOTES, 'UTF-8'); ?>"
+                                   placeholder="e.g., Block C"
+                                   <?php echo $selected_fulfilment === 'Delivery' ? 'required' : 'disabled'; ?>>
+                        </div>
+                        <div class="form-group">
+                            <label for="roomNumber">Room Number *</label>
+                            <input type="text" id="roomNumber" name="room_number" maxlength="10"
+                                   value="<?php echo htmlspecialchars($room_number, ENT_QUOTES, 'UTF-8'); ?>"
+                                   placeholder="e.g., C-12-03"
+                                   <?php echo $selected_fulfilment === 'Delivery' ? 'required' : 'disabled'; ?>>
+                        </div>
                     </div>
 
                     <div class="contact-summary">
@@ -361,13 +430,17 @@ $storefront_config = [
                 <div class="checkout-empty" id="checkoutEmpty" hidden>
                     Your cart is empty. <a href="<?php echo htmlspecialchars($store_url, ENT_QUOTES, 'UTF-8'); ?>">Return to the storefront</a>.
                 </div>
+                <div class="checkout-fee-row" id="checkoutFeeRow" <?php echo $selected_fulfilment === 'Delivery' ? '' : 'hidden'; ?>>
+                    <span>Delivery fee</span>
+                    <span id="checkoutFee"><?php echo storefront_money(DELIVERY_FEE); ?></span>
+                </div>
                 <div class="checkout-total">
                     <span>Total</span>
                     <strong id="checkoutTotal">RM 0.00</strong>
                 </div>
                 <button type="submit" class="btn-checkout btn-place-order" id="placeOrderBtn" disabled>Place order</button>
                 <div class="checkout-note">
-                    Stock is reserved when the order is placed. You can retry or cancel a failed payment before pickup.
+                    Stock is reserved when the order is placed. You can retry or cancel a failed payment before pickup or delivery.
                 </div>
             </aside>
         </div>

@@ -437,6 +437,9 @@ uploads/*
 uploads/products/*
 !uploads/products/default.png
 !uploads/products/.htaccess
+db/*
+!db/migrations/
+!db/migrations/*.sql
 *.md
 !README.md
 !AGENTS.md
