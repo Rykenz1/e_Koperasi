@@ -199,7 +199,7 @@ function storefront_catalog($conn, int $outlet_id): array
     ");
 
     if (!$stmt) {
-        return ['grouped' => [], 'standalone' => [], 'categories' => [], 'items' => 0];
+        return ['grouped' => [], 'standalone' => [], 'categories' => [], 'sections' => [], 'items' => 0];
     }
 
     $stmt->bind_param('i', $outlet_id);
@@ -288,10 +288,36 @@ function storefront_catalog($conn, int $outlet_id): array
         return strcasecmp($a['category_name'], $b['category_name']);
     });
 
+    $sections = [];
+    foreach ($categories as $category) {
+        $section_groups = [];
+        foreach ($grouped as $group) {
+            if ($group['category_id'] === $category['category_id']) {
+                $section_groups[] = $group;
+            }
+        }
+
+        $section_products = [];
+        foreach ($standalone as $product) {
+            if ($product['category_id'] === $category['category_id']) {
+                $section_products[] = $product;
+            }
+        }
+
+        $sections[] = [
+            'category_id'   => $category['category_id'],
+            'category_name' => $category['category_name'],
+            'count'         => $category['count'],
+            'grouped'       => $section_groups,
+            'standalone'    => $section_products,
+        ];
+    }
+
     return [
         'grouped'    => array_values($grouped),
         'standalone' => $standalone,
         'categories' => array_values($categories),
+        'sections'   => $sections,
         'items'      => count($grouped) + count($standalone),
     ];
 }

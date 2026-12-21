@@ -532,7 +532,11 @@
     function applyFilters() {
         const query = (searchInput.value || '').trim().toLowerCase();
         const cards = grid.querySelectorAll('.store-card');
+        const sections = grid.querySelectorAll('.catalog-category');
+        const groupedView = activeCategory === 'all';
         let visible = 0;
+
+        grid.classList.toggle('is-grouped', groupedView);
 
         cards.forEach(function (card) {
             const searchMatch = !query || (card.dataset.search || '').indexOf(query) !== -1;
@@ -543,6 +547,10 @@
             if (show) {
                 visible += 1;
             }
+        });
+
+        sections.forEach(function (section) {
+            section.hidden = !section.querySelector('.store-card:not([hidden])');
         });
 
         catalogCount.textContent = 'Showing ' + visible + ' of ' + cards.length + ' items';
