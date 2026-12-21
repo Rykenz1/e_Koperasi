@@ -155,116 +155,123 @@ $storefront_config = [
             <?php endforeach; ?>
         </div>
 
-        <div class="product-grid" id="productGrid">
-            <?php foreach ($catalog['grouped'] as $group): ?>
-                <?php
-                $default_variant = $group['variants'][$group['default_index']];
-                $default_state   = storefront_stock_state($default_variant['stock_quantity'], $default_variant['reorder_level']);
-                ?>
-                <article class="store-card group-card"
-                         data-kind="group"
-                         data-category="<?php echo intval($group['category_id']); ?>"
-                         data-search="<?php echo htmlspecialchars($group['search'], ENT_QUOTES, 'UTF-8'); ?>"
-                         data-has-stock="<?php echo $group['has_stock'] ? '1' : '0'; ?>">
-                    <div class="store-card-media">
-                        <img class="store-card-image"
-                             src="<?php echo htmlspecialchars($group['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
-                             alt="<?php echo htmlspecialchars($group['group_name'], ENT_QUOTES, 'UTF-8'); ?>"
-                             data-role="card-image"
-                             onerror="this.onerror=null;this.src='<?php echo htmlspecialchars(PRODUCT_IMAGE_DEFAULT, ENT_QUOTES, 'UTF-8'); ?>';">
-                        <span class="badge <?php echo storefront_stock_badge_class($default_state); ?>" data-role="stock-badge">
-                            <?php echo storefront_stock_label($default_state); ?>
-                        </span>
+        <div class="catalog-categories is-grouped" id="productGrid">
+            <?php foreach ($catalog['sections'] as $section): ?>
+                <section class="catalog-category" data-category="<?php echo intval($section['category_id']); ?>">
+                    <h3 class="catalog-category-title"><?php echo htmlspecialchars($section['category_name']); ?></h3>
+                    <div class="product-grid">
+                        <?php foreach ($section['grouped'] as $group): ?>
+                            <?php
+                            $default_variant = $group['variants'][$group['default_index']];
+                            $default_state   = storefront_stock_state($default_variant['stock_quantity'], $default_variant['reorder_level']);
+                            ?>
+                            <article class="store-card group-card"
+                                     data-kind="group"
+                                     data-category="<?php echo intval($group['category_id']); ?>"
+                                     data-search="<?php echo htmlspecialchars($group['search'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     data-has-stock="<?php echo $group['has_stock'] ? '1' : '0'; ?>">
+                                <div class="store-card-media">
+                                    <img class="store-card-image"
+                                         src="<?php echo htmlspecialchars($group['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
+                                         alt="<?php echo htmlspecialchars($group['group_name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                         data-role="card-image"
+                                         onerror="this.onerror=null;this.src='<?php echo htmlspecialchars(PRODUCT_IMAGE_DEFAULT, ENT_QUOTES, 'UTF-8'); ?>';">
+                                    <span class="badge <?php echo storefront_stock_badge_class($default_state); ?>" data-role="stock-badge">
+                                        <?php echo storefront_stock_label($default_state); ?>
+                                    </span>
+                                </div>
+
+                                <div class="store-card-body">
+                                    <div class="store-card-top">
+                                        <h3><?php echo htmlspecialchars($group['group_name']); ?></h3>
+                                        <span class="badge badge-cat"><?php echo htmlspecialchars($group['category_name']); ?></span>
+                                    </div>
+                                    <p class="store-card-hint">Choose a variant</p>
+
+                                    <div class="variant-picker" role="group" aria-label="Choose <?php echo htmlspecialchars($group['group_name'], ENT_QUOTES, 'UTF-8'); ?> variant">
+                                        <?php foreach ($group['variants'] as $index => $variant): ?>
+                                            <?php
+                                            $variant_state = storefront_stock_state($variant['stock_quantity'], $variant['reorder_level']);
+                                            $is_selected   = $index === $group['default_index'];
+                                            ?>
+                                            <button type="button"
+                                                    class="variant-chip <?php echo $is_selected ? 'is-selected' : ''; ?> <?php echo $variant['stock_quantity'] <= 0 ? 'is-out' : ''; ?>"
+                                                    data-role="variant"
+                                                    data-product-id="<?php echo intval($variant['product_id']); ?>"
+                                                    data-name="<?php echo htmlspecialchars($variant['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-variant="<?php echo htmlspecialchars($variant['variant_label'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-price="<?php echo number_format($variant['price'], 2, '.', ''); ?>"
+                                                    data-stock="<?php echo intval($variant['stock_quantity']); ?>"
+                                                    data-reorder="<?php echo intval($variant['reorder_level']); ?>"
+                                                    data-image="<?php echo htmlspecialchars($variant['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                    data-stock-label="<?php echo storefront_stock_label($variant_state); ?>"
+                                                    data-stock-state="<?php echo $variant_state; ?>"
+                                                    aria-pressed="<?php echo $is_selected ? 'true' : 'false'; ?>"
+                                                    title="<?php echo htmlspecialchars(storefront_stock_label($variant_state) . ' - ' . $variant['stock_quantity'] . ' in stock', ENT_QUOTES, 'UTF-8'); ?>">
+                                                <?php echo htmlspecialchars($variant['variant_label']); ?>
+                                            </button>
+                                        <?php endforeach; ?>
+                                    </div>
+
+                                    <div class="store-card-meta">
+                                        <span class="store-price" data-role="price"><?php echo storefront_money($default_variant['price']); ?></span>
+                                        <span class="store-stock-text" data-role="stock-text">
+                                            <?php echo $default_variant['stock_quantity'] <= 0 ? 'Out of stock' : intval($default_variant['stock_quantity']) . ' in stock'; ?>
+                                        </span>
+                                    </div>
+
+                                    <button type="button" class="btn-add" data-role="add-to-cart" <?php echo $default_variant['stock_quantity'] <= 0 ? 'disabled' : ''; ?>>
+                                        <span data-role="add-label"><?php echo $default_variant['stock_quantity'] <= 0 ? 'Out of stock' : 'Add to cart'; ?></span>
+                                    </button>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
+
+                        <?php foreach ($section['standalone'] as $product): ?>
+                            <?php $product_state = storefront_stock_state($product['stock_quantity'], $product['reorder_level']); ?>
+                            <article class="store-card"
+                                     data-kind="single"
+                                     data-category="<?php echo intval($product['category_id']); ?>"
+                                     data-search="<?php echo htmlspecialchars($product['search'], ENT_QUOTES, 'UTF-8'); ?>"
+                                     data-has-stock="<?php echo $product['stock_quantity'] > 0 ? '1' : '0'; ?>">
+                                <div class="store-card-media">
+                                    <img class="store-card-image"
+                                         src="<?php echo htmlspecialchars($product['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
+                                         alt="<?php echo htmlspecialchars($product['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                         onerror="this.onerror=null;this.src='<?php echo htmlspecialchars(PRODUCT_IMAGE_DEFAULT, ENT_QUOTES, 'UTF-8'); ?>';">
+                                    <span class="badge <?php echo storefront_stock_badge_class($product_state); ?>">
+                                        <?php echo storefront_stock_label($product_state); ?>
+                                    </span>
+                                </div>
+
+                                <div class="store-card-body">
+                                    <div class="store-card-top">
+                                        <h3><?php echo htmlspecialchars($product['display_name']); ?></h3>
+                                        <span class="badge badge-cat"><?php echo htmlspecialchars($product['category_name']); ?></span>
+                                    </div>
+                                    <p class="store-card-hint"><?php echo htmlspecialchars($product['category_name']); ?></p>
+
+                                    <div class="store-card-meta">
+                                        <span class="store-price"><?php echo storefront_money($product['price']); ?></span>
+                                        <span class="store-stock-text">
+                                            <?php echo $product['stock_quantity'] <= 0 ? 'Out of stock' : intval($product['stock_quantity']) . ' in stock'; ?>
+                                        </span>
+                                    </div>
+
+                                    <button type="button" class="btn-add" data-role="add-to-cart"
+                                            data-product-id="<?php echo intval($product['product_id']); ?>"
+                                            data-name="<?php echo htmlspecialchars($product['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
+                                            data-price="<?php echo number_format($product['price'], 2, '.', ''); ?>"
+                                            data-stock="<?php echo intval($product['stock_quantity']); ?>"
+                                            data-image="<?php echo htmlspecialchars($product['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
+                                            <?php echo $product['stock_quantity'] <= 0 ? 'disabled' : ''; ?>>
+                                        <?php echo $product['stock_quantity'] <= 0 ? 'Out of stock' : 'Add to cart'; ?>
+                                    </button>
+                                </div>
+                            </article>
+                        <?php endforeach; ?>
                     </div>
-
-                    <div class="store-card-body">
-                        <div class="store-card-top">
-                            <h3><?php echo htmlspecialchars($group['group_name']); ?></h3>
-                            <span class="badge badge-cat"><?php echo htmlspecialchars($group['category_name']); ?></span>
-                        </div>
-                        <p class="store-card-hint">Choose a variant</p>
-
-                        <div class="variant-picker" role="group" aria-label="Choose <?php echo htmlspecialchars($group['group_name'], ENT_QUOTES, 'UTF-8'); ?> variant">
-                            <?php foreach ($group['variants'] as $index => $variant): ?>
-                                <?php
-                                $variant_state = storefront_stock_state($variant['stock_quantity'], $variant['reorder_level']);
-                                $is_selected   = $index === $group['default_index'];
-                                ?>
-                                <button type="button"
-                                        class="variant-chip <?php echo $is_selected ? 'is-selected' : ''; ?> <?php echo $variant['stock_quantity'] <= 0 ? 'is-out' : ''; ?>"
-                                        data-role="variant"
-                                        data-product-id="<?php echo intval($variant['product_id']); ?>"
-                                        data-name="<?php echo htmlspecialchars($variant['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-variant="<?php echo htmlspecialchars($variant['variant_label'], ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-price="<?php echo number_format($variant['price'], 2, '.', ''); ?>"
-                                        data-stock="<?php echo intval($variant['stock_quantity']); ?>"
-                                        data-reorder="<?php echo intval($variant['reorder_level']); ?>"
-                                        data-image="<?php echo htmlspecialchars($variant['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
-                                        data-stock-label="<?php echo storefront_stock_label($variant_state); ?>"
-                                        data-stock-state="<?php echo $variant_state; ?>"
-                                        aria-pressed="<?php echo $is_selected ? 'true' : 'false'; ?>"
-                                        title="<?php echo htmlspecialchars(storefront_stock_label($variant_state) . ' - ' . $variant['stock_quantity'] . ' in stock', ENT_QUOTES, 'UTF-8'); ?>">
-                                    <?php echo htmlspecialchars($variant['variant_label']); ?>
-                                </button>
-                            <?php endforeach; ?>
-                        </div>
-
-                        <div class="store-card-meta">
-                            <span class="store-price" data-role="price"><?php echo storefront_money($default_variant['price']); ?></span>
-                            <span class="store-stock-text" data-role="stock-text">
-                                <?php echo $default_variant['stock_quantity'] <= 0 ? 'Out of stock' : intval($default_variant['stock_quantity']) . ' in stock'; ?>
-                            </span>
-                        </div>
-
-                        <button type="button" class="btn-add" data-role="add-to-cart" <?php echo $default_variant['stock_quantity'] <= 0 ? 'disabled' : ''; ?>>
-                            <span data-role="add-label"><?php echo $default_variant['stock_quantity'] <= 0 ? 'Out of stock' : 'Add to cart'; ?></span>
-                        </button>
-                    </div>
-                </article>
-            <?php endforeach; ?>
-
-            <?php foreach ($catalog['standalone'] as $product): ?>
-                <?php $product_state = storefront_stock_state($product['stock_quantity'], $product['reorder_level']); ?>
-                <article class="store-card"
-                         data-kind="single"
-                         data-category="<?php echo intval($product['category_id']); ?>"
-                         data-search="<?php echo htmlspecialchars($product['search'], ENT_QUOTES, 'UTF-8'); ?>"
-                         data-has-stock="<?php echo $product['stock_quantity'] > 0 ? '1' : '0'; ?>">
-                    <div class="store-card-media">
-                        <img class="store-card-image"
-                             src="<?php echo htmlspecialchars($product['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
-                             alt="<?php echo htmlspecialchars($product['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
-                             onerror="this.onerror=null;this.src='<?php echo htmlspecialchars(PRODUCT_IMAGE_DEFAULT, ENT_QUOTES, 'UTF-8'); ?>';">
-                        <span class="badge <?php echo storefront_stock_badge_class($product_state); ?>">
-                            <?php echo storefront_stock_label($product_state); ?>
-                        </span>
-                    </div>
-
-                    <div class="store-card-body">
-                        <div class="store-card-top">
-                            <h3><?php echo htmlspecialchars($product['display_name']); ?></h3>
-                            <span class="badge badge-cat"><?php echo htmlspecialchars($product['category_name']); ?></span>
-                        </div>
-                        <p class="store-card-hint"><?php echo htmlspecialchars($product['category_name']); ?></p>
-
-                        <div class="store-card-meta">
-                            <span class="store-price"><?php echo storefront_money($product['price']); ?></span>
-                            <span class="store-stock-text">
-                                <?php echo $product['stock_quantity'] <= 0 ? 'Out of stock' : intval($product['stock_quantity']) . ' in stock'; ?>
-                            </span>
-                        </div>
-
-                        <button type="button" class="btn-add" data-role="add-to-cart"
-                                data-product-id="<?php echo intval($product['product_id']); ?>"
-                                data-name="<?php echo htmlspecialchars($product['display_name'], ENT_QUOTES, 'UTF-8'); ?>"
-                                data-price="<?php echo number_format($product['price'], 2, '.', ''); ?>"
-                                data-stock="<?php echo intval($product['stock_quantity']); ?>"
-                                data-image="<?php echo htmlspecialchars($product['image_url'], ENT_QUOTES, 'UTF-8'); ?>"
-                                <?php echo $product['stock_quantity'] <= 0 ? 'disabled' : ''; ?>>
-                            <?php echo $product['stock_quantity'] <= 0 ? 'Out of stock' : 'Add to cart'; ?>
-                        </button>
-                    </div>
-                </article>
+                </section>
             <?php endforeach; ?>
         </div>
 

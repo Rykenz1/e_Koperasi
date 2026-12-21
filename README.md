@@ -40,7 +40,7 @@ stack and vanilla HTML/CSS/JS.
   - Guest browsing and customer login/register; admin/staff/delivery accounts
     see a Dashboard link.
   - Branch selector for active outlets with location, contact, and operating hours.
-  - Live search, category pills, in-stock filter, grouped variants, and stock badges.
+  - Live search, category pills, in-stock filter, category-headed product sections in the All view, grouped variants, and stock badges.
   - Per-outlet `localStorage` cart with quantity limits and outlet/account scoping.
   - Pickup or hostel delivery checkout (RM 1.50 delivery fee, hostel block and
     room number required), simulated payment, retry/cancel, and order history
