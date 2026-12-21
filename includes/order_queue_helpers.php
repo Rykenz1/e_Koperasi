@@ -8,6 +8,8 @@ require_once __DIR__ . '/storefront_helpers.php';
 
 /**
  * Active (Pending/Ready) orders for one outlet, each with its item lines.
+ * Only orders with a successful payment are shown; unpaid/failed orders stay
+ * hidden until the customer completes payment.
  */
 function fetch_outlet_order_queue($conn, int $outlet_id): array
 {
@@ -18,10 +20,13 @@ function fetch_outlet_order_queue($conn, int $outlet_id): array
                pr.product_id, pr.product_name, pr.variant_name, g.group_name
         FROM orders o
         JOIN user u ON o.user_id = u.user_id
+        JOIN payment p ON p.order_id = o.order_id
         LEFT JOIN order_item oi ON oi.order_id = o.order_id
         LEFT JOIN product pr ON pr.product_id = oi.product_id
         LEFT JOIN product_group g ON g.group_id = pr.group_id
-        WHERE o.outlet_id = ? AND o.order_status IN ('Pending', 'Ready')
+        WHERE o.outlet_id = ?
+          AND o.order_status IN ('Pending', 'Ready')
+          AND p.payment_status = 'Success'
         ORDER BY o.order_date ASC, o.order_id ASC, oi.order_item_id ASC
     ");
 
