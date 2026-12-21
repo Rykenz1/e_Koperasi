@@ -21,8 +21,12 @@ stack and vanilla HTML/CSS/JS.
   - Add standalone products or assign existing catalog products to the outlet.
   - For grouped variants, master fields are admin-managed; staff edit only
     branch stock settings.
-  - Live order queue: active orders refresh every 4 seconds, with the sidebar
-    counter updating on every tab.
+  - Live order queue: paid active orders (`Pending`/`Ready` with
+    `payment_status = 'Success'`) refresh every 4 seconds, with the sidebar
+    counter updating on every tab. `Pending` is displayed as "Pending prepare".
+  - Read-only Order History tab for Completed/Cancelled orders, and a
+    "Cancel Order" action on active cards that restores stock in a transaction
+    and refunds a `Success` payment.
 - **Customer storefront**
   - Guest browsing and customer login/register; admin/staff see a Dashboard link.
   - Branch selector for active outlets with location, contact, and operating hours.
@@ -30,7 +34,8 @@ stack and vanilla HTML/CSS/JS.
   - Per-outlet `localStorage` cart with quantity limits and outlet/account scoping.
   - Pickup-only checkout, simulated payment, retry/cancel, and order history.
 - Profile management for every signed-in role: update username/name/phone,
-  change email with current-password confirmation, and change password.
+  change email with current-password confirmation, and change password. Login,
+  register, and profile password fields include a show/hide toggle.
 - Product image uploads with drag & drop and server-side validation.
 - Stock audit history (`inventory_transaction`) with date range, product, type, staff and text filters plus pagination, and low/out-of-stock indicators.
 - Responsive admin and outlet dashboards: the sidebar becomes an off-canvas drawer, cards/toolbars stack, and modals and bulk-add rows fit phone screens.
@@ -62,9 +67,10 @@ Open <http://localhost:8000/index.php> for the storefront, or
 Database defaults live in `includes/db_connect.php` and can be overridden with
 the `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME` environment variables.
 
-> `includes/db_connect.php`, `e_koperasi_db.sql`, and `run_php.sh` are
-> intentionally gitignored. They exist locally but are not guaranteed in a
-> fresh clone, so keep them in sync with the schema and code.
+> `includes/db_connect.php` is tracked (it holds no secrets; config is
+> env-driven). `e_koperasi_db.sql` and `run_php.sh` are intentionally gitignored.
+> They exist locally but are not guaranteed in a fresh clone, so keep them in
+> sync with the schema and code.
 
 ## Project structure
 
@@ -82,6 +88,7 @@ e_Koperasi/
 │   └── profile.css     # Account/profile settings page
 ├── js/
 │   ├── main.js         # Shared helpers: openModal, closeModal, toggleMenu
+│   ├── auth.js         # Password show/hide toggle (login, register, profile)
 │   ├── upload.js       # Drag & drop image component for [data-dropzone]
 │   ├── dashboard.js    # Sidebar toggle (used by both dashboards)
 │   ├── admin.js        # admin_dashboard.php only
@@ -92,10 +99,11 @@ e_Koperasi/
 ├── api/
 │   └── fetch_orders.php    # JSON order-queue feed for the outlet dashboard
 ├── includes/
-│   ├── db_connect.php        # DB connection + session_start() (local, gitignored)
+│   ├── db_connect.php        # DB connection + session_start() (tracked, env-driven)
+│   ├── csrf_helpers.php      # Shared CSRF token/field/validation helpers
 │   ├── upload_image.php      # Image validation, storage, and deletion
 │   ├── storefront_helpers.php # Outlet/catalog/stock/CSRF/audit helpers
-│   └── order_queue_helpers.php # Shared order queue query with item lines
+│   └── order_queue_helpers.php # Active queue + order history queries with item lines
 ├── uploads/products/   # Uploaded product images (placeholder + .htaccess tracked)
 ├── index.php           # Public customer storefront
 ├── checkout.php        # Pickup checkout (CSRF + stock locking)
@@ -170,7 +178,9 @@ Admin inventory URLs:
   restores stock, and writes `Stock_In` audit rows.
 - A successful payment redirects to `my_orders.php` with a one-time cart-clear
   flag. `login.php` accepts `?redirect=` only for `index.php`, `checkout.php`,
-  `payment.php`, and `my_orders.php`; admin/staff always go to their dashboard.
+  `payment.php`, `my_orders.php`, and `profile.php`, and honors a safe redirect
+  for all roles; otherwise Admin goes to `admin_dashboard.php`, Staff to
+  `outlet_dashboard.php`, and Customer to `index.php`.
 
 ### Live order queue
 
@@ -179,14 +189,21 @@ Admin inventory URLs:
   and only when its data changes.
 - The endpoint returns `{ count, orders }` and is restricted to Staff/Admin
   sessions with an assigned `outlet_id`; unauthorized callers receive HTTP 401.
-  Orders are scoped to that outlet and limited to `Pending`/`Ready`. Each order
-  includes an `items` array (name, quantity, unit price, subtotal).
+  Orders are scoped to that outlet and limited to `Pending`/`Ready` orders whose
+  payment is `Success` (unpaid/failed orders stay hidden). Each order includes
+  an `items` array (name, quantity, unit price, subtotal).
 - Required items are expanded by default on each order card. The `Hide Items` /
   `Show Items` button collapses just that order's list; collapsed orders are
   remembered across poll-driven rebuilds.
 - Polled cards mirror the server-rendered markup and submit the same
   `update_order_status` POST (`Pending` → `Ready` → `Completed`). There is no
-  `order_token` field in the schema.
+  `order_token` field in the schema. `Pending` orders display as
+  "Pending prepare".
+- Order cards also expose a "Cancel Order" action (`action=cancel_order`) for
+  `Pending`/`Ready` orders: it restores stock, writes `Stock_In` audit rows, and
+  flips a `Success` payment to `Refunded`. The sidebar "Orders" group also has a
+  read-only "Order History" sub-tab listing Completed/Cancelled orders for the
+  outlet.
 
 ## Conventions
 
@@ -236,8 +253,10 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l payment.php
 /opt/lampp/bin/php -l my_orders.php
 /opt/lampp/bin/php -l login.php
+/opt/lampp/bin/php -l register.php
+/opt/lampp/bin/php -l profile.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
-/opt/lampp/bin/php -l outlet_dashboard.php
+/opt/lampp/bin/php -l includes/order_queue_helpers.php
 /opt/lampp/bin/php -l api/fetch_orders.php
 ```
 
@@ -252,8 +271,9 @@ pickup checkout, simulated success/failure/retry/cancel, stock restoration, and
 cart clearing after a paid order.
 
 For the live queue, check the endpoint as a guest/customer (401) and as staff
-(JSON), confirm another outlet's orders are excluded, then insert an order and
-verify the badge and cards update within 4 seconds with no console errors.
+(JSON), confirm another outlet's orders are excluded, then use a paid order
+(`payment_status = 'Success'`) and verify the badge and cards update within
+4 seconds with no console errors.
 
 ## Known gotchas
 
@@ -263,8 +283,9 @@ verify the badge and cards update within 4 seconds with no console errors.
   `css/inventory.css`.
 - `mysqldump --routines` fails on this local MariaDB (`mysql.proc` column
   mismatch). Use plain `mysqldump -uroot --single-transaction e_koperasi_db`.
-- Customer login defaults to `index.php`; a safe `?redirect=` override is only
-  honoured for customer accounts on the four storefront pages.
+- Customer login defaults to `index.php`; a safe `?redirect=` override is
+  honoured for all roles and limited to `index.php`, `checkout.php`,
+  `payment.php`, `my_orders.php`, and `profile.php`.
 - `payment.php` deliberately keeps `order_status = 'Pending'` after a successful
   payment; staff still mark orders `Ready`/`Completed` from their dashboards.
 - The `localStorage` cart is client-side only. Server prices and stock are

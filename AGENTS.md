@@ -26,7 +26,11 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l payment.php
 /opt/lampp/bin/php -l my_orders.php
 /opt/lampp/bin/php -l login.php
+/opt/lampp/bin/php -l register.php
+/opt/lampp/bin/php -l profile.php
+/opt/lampp/bin/php -l api/fetch_orders.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
+/opt/lampp/bin/php -l includes/order_queue_helpers.php
 
 # Serve from the repo root
 /opt/lampp/bin/php -S localhost:8000
@@ -45,10 +49,10 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 
 | Path | Responsibility |
 | :--- | :--- |
-| `login.php`, `register.php`, `logout.php` | Authentication, session setup, safe storefront redirect-back |
+| `login.php`, `register.php`, `logout.php` | Authentication, session setup; safe redirect whitelist (`index.php`, `checkout.php`, `payment.php`, `my_orders.php`, `profile.php`) honored for all roles, otherwise role defaults |
 | `admin_dashboard.php` | Admin-only outlets, staff, and master inventory; POST handlers and all admin UI, including the bulk add-products repeater |
 | `outlet_dashboard.php` | Outlet-scoped inventory, stock adjustment, catalog assignment, orders/audit views |
-| `api/fetch_orders.php` | JSON feed of active orders for the session's outlet; RBAC + 401 for unauthorized callers |
+| `api/fetch_orders.php` | JSON feed of active paid orders (`Pending`/`Ready` with `payment_status = 'Success'`) for the session's outlet; RBAC + 401 for unauthorized callers |
 | `index.php` | Public storefront: outlet selector, catalog filters, grouped variants, cart drawer |
 | `checkout.php` | Pickup checkout; CSRF, stock locking, order/payment creation |
 | `payment.php` | Simulated payment success/failure/retry and cancel with stock restoration |
@@ -58,7 +62,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
 | `includes/upload_image.php` | Image validation, storage, and deletion |
 | `includes/storefront_helpers.php` | Outlet/catalog/stock/audit helpers; CSRF wrappers delegate to `csrf_helpers.php` |
-| `includes/order_queue_helpers.php` | Shared outlet order-queue query (headers + item lines) used by the dashboard and JSON feed |
+| `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
@@ -69,6 +73,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `css/orders.css` | Customer order history styles |
 | `css/profile.css` | Account/profile settings styles |
 | `js/main.js` | `openModal`, `closeModal`, `toggleMenu`, outside-click close |
+| `js/auth.js` | Password show/hide toggle (`.password-toggle`); loaded by login, register, and profile |
 | `js/upload.js` | Generic `[data-dropzone]` drag/drop image component |
 | `js/dashboard.js` | Sidebar toggle |
 | `js/admin.js` | Admin-only modal prefill and product-group/variant helpers |
@@ -127,12 +132,13 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Outlet catalog picker groups variants with `<optgroup>`.
 - Storefront outlet selection precedence: `?outlet_id=`, then session, then first active outlet by name; `?outlet_id=` updates the session.
 - Storefront catalog uses only `outlet_inventory.status = 'Active'`. Grouped cards share the group image/category, but each variant chip swaps price, image, stock badge, and add-button state.
-- Guests browse freely; customer checkout requires login and returns via a whitelisted `login.php?redirect=`. Admin/staff see a Dashboard link on the storefront and are bounced to their dashboard from checkout/payment/orders.
+- Guests browse freely; customer checkout requires login and returns via a whitelisted `login.php?redirect=`. The whitelist is `index.php`, `checkout.php`, `payment.php`, `my_orders.php`, and `profile.php`, and a safe redirect is honored for all roles (otherwise Admin → `admin_dashboard.php`, Staff → `outlet_dashboard.php`, Customer → `index.php`). Admin/staff see a Dashboard link on the storefront and are bounced to their dashboard from checkout/payment/orders.
 - Cart localStorage key: `ekoperasi_storefront_cart_v1`. It is scoped by outlet and account; switching outlets with items prompts first, logout clears it, and a successful payment clears it on the orders page.
 - Never trust cart prices or quantities: `checkout.php` revalidates both against the selected outlet's catalog.
 - Every state-changing POST (storefront and both dashboards) requires a CSRF token. Dashboards guard at the top of the POST block and render `csrf_field()` in each form; `js/outlet.js` reads `<meta name="csrf-token">` for the forms it rebuilds during polling.
 - The outlet sidebar "Orders" nav item is an expandable group with two sub-tabs: "Orders" (active queue) and "Order History" (read-only Completed/Cancelled orders for that outlet). The group opens automatically on either sub-tab.
 - The outlet order queue polls `api/fetch_orders.php` every 4 seconds from `js/outlet.js`. The sidebar `#orderQueueCount` badge updates on every tab; `#orderQueueList` exists only on the orders tab and is rebuilt only when its data signature changes (items included).
+- The active queue includes only orders with `payment_status = 'Success'` (and `order_status` in `Pending`/`Ready`); unpaid/failed orders stay hidden until payment succeeds. `Pending` orders are displayed as "Pending prepare". The read-only Order History tab lists `Completed`/`Cancelled` orders for that outlet.
 - Order cards show required items expanded by default; the `.order-toggle` button collapses only that order, and collapsed order IDs are kept in a `Set` so the state survives poll rebuilds. The PHP cards and JS cards share `.order-card`, `.order-items`, `.order-item-name`, `.order-item-qty`, `.order-item-price`, and `.items-collapsed` markup/classes.
 - Order cards expose a "Cancel Order" button in both the PHP and JS builders. It posts `action=cancel_order`, confirms first, and the server restores stock in a transaction.
 - `api/fetch_orders.php` mirrors the dashboard guard: no `user_id`, a non-Staff/Admin role, or an empty `outlet_id` returns HTTP 401 JSON. Admin accounts without an assigned outlet are intentionally unauthorized here.
@@ -146,7 +152,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
   `window.BRANCH_STOCK` / `window.PRODUCT_GROUPS` in `admin_dashboard.php`.
 - JS load order: `main.js` → `upload.js` → `dashboard.js` → page-specific file.
   Storefront pages use `main.js` → `storefront.js` → page-specific file; `storefront.js`
-  must load before `checkout.js` and `orders.js`.
+  must load before `checkout.js` and `orders.js`. Auth/profile pages (`login.php`,
+  `register.php`, `profile.php`) load `js/auth.js` directly for password visibility toggles.
 - CSS load order: `style.css` → `dashboard.css` → `inventory.css` → page-specific CSS.
   Storefront pages use `style.css` → `storefront.css` → page-specific CSS.
 - Inline `onclick` handlers may pass PHP data (external JS cannot execute PHP).
@@ -183,7 +190,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
    - stock restoration + `Stock_In` audit rows after cancel, cart clearing after success
    - Admin/Staff storefront header and dashboard bounce
 6. Check the browser console on `index.php`, `checkout.php`, `payment.php`, and `my_orders.php`.
-7. For outlet queue polling, check `php -l api/fetch_orders.php`, hit the endpoint as guest/customer/staff (401 vs `{count, orders}`), verify cross-outlet orders are excluded, then insert an order and confirm the badge and cards update within 4 seconds without console errors.
+7. For outlet queue polling, check `php -l api/fetch_orders.php`, hit the endpoint as guest/customer/staff (401 vs `{count, orders}`), verify cross-outlet orders are excluded, then insert (or use) a paid order (`payment_status = 'Success'`, `order_status` `Pending`/`Ready`) and confirm the badge and cards update within 4 seconds without console errors.
 8. Remove test rows and restore the database to its prior state.
 
 ## Known gotchas
@@ -193,8 +200,11 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - `mysqldump --routines` fails on this local MariaDB (`mysql.proc` column mismatch).
   Use plain `mysqldump -uroot --single-transaction e_koperasi_db`.
 - `e_koperasi_db.sql` and `run_php.sh` are gitignored. `includes/db_connect.php` is
-  tracked (it holds no secrets; config is env-driven). Schema changes live in `db/migrations/`.
-- `index.php` is now the public storefront; customer login defaults to it but honours a safe `?redirect=` for storefront pages only.
+  tracked (it holds no secrets; config is env-driven). There is currently no `db/migrations/`
+  directory; keep schema changes in sync with `e_koperasi_db.sql` (or recreate migrations).
+- `index.php` is now the public storefront; customer login defaults to it. A safe `?redirect=`
+  is honored for all roles, with a whitelist of `index.php`, `checkout.php`, `payment.php`,
+  `my_orders.php`, and `profile.php`.
 - `mysqli` has no `in_transaction` property. Use `try { $conn->rollback(); } catch (Throwable $ignored) {}` in `catch` blocks (as in `checkout.php`, `payment.php`, and `outlet_dashboard.php`). Do not guard with `$conn->in_transaction`.
 - Session cookies set `Secure` only when HTTPS is detected (`$_SERVER['HTTPS']` or `X-Forwarded-Proto`), so `php -S localhost:8000` still works. Do not hardcode `secure => true` locally.
 - `api/fetch_orders.php` must include `db_connect.php` via `__DIR__ . '/../includes/db_connect.php'`; a bare `../includes/...` resolves against the server working directory, not the script directory.
