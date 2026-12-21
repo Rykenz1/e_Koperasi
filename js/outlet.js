@@ -215,7 +215,7 @@ function filterInventory() {
         heading.append('Order #' + order.order_id + ' \u2014 ' + order.customer_name + ' ');
         const statusBadge = document.createElement('span');
         statusBadge.className = 'badge ' + (order.order_status === 'Ready' ? 'badge-active' : 'badge-low');
-        statusBadge.textContent = order.order_status;
+        statusBadge.textContent = order.order_status === 'Pending' ? 'Pending prepare' : order.order_status;
         heading.appendChild(statusBadge);
 
         const details = document.createElement('p');

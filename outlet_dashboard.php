@@ -905,7 +905,7 @@ if ($active_tab === 'logs') {
                                     <h3>
                                         Order #<?php echo $ord['order_id']; ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
                                         <span class="badge <?php echo $ord['order_status'] === 'Ready' ? 'badge-active' : 'badge-low'; ?>">
-                                            <?php echo htmlspecialchars($ord['order_status']); ?>
+                                            <?php echo htmlspecialchars($ord['order_status'] === 'Pending' ? 'Pending prepare' : $ord['order_status']); ?>
                                         </span>
                                     </h3>
                                     <p>
