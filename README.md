@@ -298,12 +298,19 @@ Item dialog. Uploads are drag-and-drop or click-to-browse.
 | Stored path | `product.image_url`, files land in `uploads/products/` |
 
 Rules enforced server-side: JPG/PNG/WEBP only (checked by content, not by the
-filename), 5 MB cap, and server-generated `prod_<uniqid>` filenames. Replacing
-a photo deletes the old file only after the new row commits. `uploads/products/`
-also denies script execution via `.htaccess`.
+filename), 5 MB cap, and server-generated `prod_<uniqid>` filenames. New
+uploads are converted to a single `.webp` asset (quality 82, max edge 1600px,
+EXIF/ICC retained) via `convert_product_image_to_webp()` before storage. The
+encoder is looked up from `CWEBP_PATH`, `/opt/lampp/bin/cwebp`, `/usr/bin/cwebp`,
+or `/usr/local/bin/cwebp`. If no `cwebp` binary is available, the validated
+original is stored instead; an upload that is already WebP and within 1600px is
+stored byte-for-byte. Replacing a photo deletes the old file only after the new
+row commits. Existing JPG/PNG paths stay valid. `uploads/products/` also denies
+script execution via `.htaccess`.
 
 To move storage to S3 later, only `save_product_image()` and
-`delete_product_image()` need to change.
+`delete_product_image()` need to change; the WebP conversion happens before
+storage.
 
 ## Verification
 

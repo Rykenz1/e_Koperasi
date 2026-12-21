@@ -8,11 +8,123 @@ const PRODUCT_IMAGE_URL_PREFIX   = 'uploads/products/';
 const PRODUCT_IMAGE_DEFAULT      = 'uploads/products/default.png';
 const PRODUCT_IMAGE_MAX_BYTES    = 5 * 1024 * 1024;
 
+// Uploads are converted to a single WebP asset before storage. cwebp is the
+// preferred encoder (XAMPP ships one locally; Amazon Linux can install
+// libwebp-tools). If no encoder is available the validated original is stored.
+const PRODUCT_IMAGE_WEBP_QUALITY  = 82;
+const PRODUCT_IMAGE_WEBP_MAX_EDGE = 1600;
+const PRODUCT_IMAGE_CWEBP_PATHS   = [
+    '/opt/lampp/bin/cwebp',
+    '/usr/bin/cwebp',
+    '/usr/local/bin/cwebp',
+];
+
 const PRODUCT_IMAGE_ALLOWED_MIME = [
     'image/jpeg' => 'jpg',
     'image/png'  => 'png',
     'image/webp' => 'webp',
 ];
+
+/**
+ * Locate the cwebp binary. CWEBP_PATH overrides the default search list.
+ */
+function product_image_cwebp_path(): ?string
+{
+    $candidates = [];
+    $configured = getenv('CWEBP_PATH');
+    if (is_string($configured) && trim($configured) !== '') {
+        $candidates[] = trim($configured);
+    }
+    $candidates = array_merge($candidates, PRODUCT_IMAGE_CWEBP_PATHS);
+
+    foreach ($candidates as $candidate) {
+        if (is_file($candidate) && is_executable($candidate)) {
+            return $candidate;
+        }
+    }
+    return null;
+}
+
+/**
+ * Convert a validated JPEG/PNG/WebP file into a temporary WebP file.
+ *
+ * The caller owns and must unlink() the returned temp path. Returns null when
+ * no encoder is available or conversion fails, so callers can fall back to
+ * storing the validated original.
+ */
+function convert_product_image_to_webp(string $source_path): ?string
+{
+    if (!function_exists('proc_open')) {
+        return null;
+    }
+    $cwebp = product_image_cwebp_path();
+    if ($cwebp === null) {
+        return null;
+    }
+
+    $info = @getimagesize($source_path);
+    if ($info === false) {
+        return null;
+    }
+    $width  = (int) $info[0];
+    $height = (int) $info[1];
+
+    $destination = tempnam(sys_get_temp_dir(), 'prod_webp_');
+    if ($destination === false) {
+        return null;
+    }
+
+    // Keep EXIF/ICC so EXIF orientation still renders correctly; cwebp will
+    // copy them only when present. Quality and max edge keep assets modest.
+    $command = [
+        $cwebp,
+        '-quiet',
+        '-q', (string) PRODUCT_IMAGE_WEBP_QUALITY,
+        '-metadata', 'exif,icc',
+    ];
+
+    if ($width > PRODUCT_IMAGE_WEBP_MAX_EDGE || $height > PRODUCT_IMAGE_WEBP_MAX_EDGE) {
+        $command[] = '-resize';
+        if ($width >= $height) {
+            $command[] = (string) PRODUCT_IMAGE_WEBP_MAX_EDGE;
+            $command[] = '0';
+        } else {
+            $command[] = '0';
+            $command[] = (string) PRODUCT_IMAGE_WEBP_MAX_EDGE;
+        }
+    }
+
+    $command[] = $source_path;
+    $command[] = '-o';
+    $command[] = $destination;
+
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ];
+
+    $process = @proc_open($command, $descriptors, $pipes);
+    if (!is_resource($process)) {
+        @unlink($destination);
+        return null;
+    }
+
+    fclose($pipes[0]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit_code = proc_close($process);
+
+    $size = @filesize($destination);
+    $mime = (new finfo(FILEINFO_MIME_TYPE))->file($destination);
+    if ($exit_code !== 0 || $size === false || $size === 0
+        || $mime !== 'image/webp' || @getimagesize($destination) === false) {
+        @unlink($destination);
+        return null;
+    }
+
+    return $destination;
+}
 
 /**
  * Validate and store an uploaded product image.
@@ -64,7 +176,8 @@ function save_product_image(array $file): array
     }
 
     // Second gate: make sure the bytes actually decode as an image.
-    if (@getimagesize($tmp_path) === false) {
+    $info = @getimagesize($tmp_path);
+    if ($info === false) {
         return ['ok' => false, 'path' => null, 'error' => 'The file is not a valid image.'];
     }
 
@@ -74,11 +187,30 @@ function save_product_image(array $file): array
         return ['ok' => false, 'path' => null, 'error' => 'Server error: the upload folder is not writable.'];
     }
 
+    // Store a single canonical WebP asset when the encoder is available;
+    // otherwise keep the validated original so uploads still work. Existing
+    // WebP uploads within the size limit are kept byte-for-byte.
+    $already_webp = $mime === 'image/webp'
+        && $info[0] <= PRODUCT_IMAGE_WEBP_MAX_EDGE
+        && $info[1] <= PRODUCT_IMAGE_WEBP_MAX_EDGE;
+    $webp_tmp = $already_webp ? null : convert_product_image_to_webp($tmp_path);
+    $extension = $webp_tmp !== null ? 'webp' : PRODUCT_IMAGE_ALLOWED_MIME[$mime];
+
     // Server-generated name: no user input, no path traversal, no overwrite.
-    $filename    = uniqid('prod_', true) . '.' . PRODUCT_IMAGE_ALLOWED_MIME[$mime];
+    $filename    = uniqid('prod_', true) . '.' . $extension;
     $destination = PRODUCT_IMAGE_DIR . '/' . $filename;
 
-    if (!move_uploaded_file($tmp_path, $destination)) {
+    if ($webp_tmp !== null) {
+        $saved = @rename($webp_tmp, $destination);
+        if (!$saved) {
+            $saved = @copy($webp_tmp, $destination);
+        }
+        @unlink($webp_tmp);
+    } else {
+        $saved = move_uploaded_file($tmp_path, $destination);
+    }
+
+    if (!$saved) {
         return ['ok' => false, 'path' => null, 'error' => 'Server error: the image could not be saved.'];
     }
     @chmod($destination, 0644);

@@ -72,7 +72,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `profile.php` | Account/profile settings for all roles: details, email, password |
 | `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config) |
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
-| `includes/upload_image.php` | Image validation, storage, and deletion |
+| `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, and deletion |
 | `includes/storefront_helpers.php` | Outlet/catalog/stock/audit helpers; CSRF wrappers delegate to `csrf_helpers.php` |
 | `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines, token labels, and delivery fields |
 | `includes/order_token_helpers.php` | `allocate_order_token()` / `format_order_token()` for per-outlet daily tokens |
@@ -226,6 +226,11 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 
 - `.item-card.inactive-card` uses `opacity`, which creates a stacking context.
   Open dropdowns in those cards need the z-index lift in `css/inventory.css`.
+- XAMPP PHP GD has no WebP support and Imagick is absent. Product uploads are
+  converted to WebP with the bundled `/opt/lampp/bin/cwebp` (needs `proc_open`);
+  `CWEBP_PATH` overrides the binary, and if no encoder is found the validated
+  original is stored. On Amazon Linux install `libwebp-tools` if `cwebp` is
+  missing (`/usr/bin/cwebp` is checked). Existing JPG/PNG images stay valid.
 - `mysqldump --routines` fails on this local MariaDB (`mysql.proc` column mismatch).
   Use plain `mysqldump -uroot --single-transaction e_koperasi_db`.
 - `e_koperasi_db.sql` and `run_php.sh` are gitignored. `includes/db_connect.php` is
