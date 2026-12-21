@@ -251,6 +251,7 @@ $storefront_config = [
         </a>
         <nav class="store-nav" aria-label="Payment navigation">
             <a class="store-nav-link" href="my_orders.php">My Orders</a>
+            <a class="store-nav-link" href="profile.php">Profile</a>
             <a class="store-nav-link" href="logout.php" data-storefront-logout>Logout</a>
         </nav>
     </div>

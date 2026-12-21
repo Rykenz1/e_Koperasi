@@ -29,6 +29,8 @@ stack and vanilla HTML/CSS/JS.
   - Live search, category pills, in-stock filter, grouped variants, and stock badges.
   - Per-outlet `localStorage` cart with quantity limits and outlet/account scoping.
   - Pickup-only checkout, simulated payment, retry/cancel, and order history.
+- Profile management for every signed-in role: update username/name/phone,
+  change email with current-password confirmation, and change password.
 - Product image uploads with drag & drop and server-side validation.
 - Stock audit history (`inventory_transaction`) with date range, product, type, staff and text filters plus pagination, and low/out-of-stock indicators.
 - Responsive admin and outlet dashboards: the sidebar becomes an off-canvas drawer, cards/toolbars stack, and modals and bulk-add rows fit phone screens.
@@ -76,7 +78,8 @@ e_Koperasi/
 │   ├── auth.css        # login.php + register.php (self-contained)
 │   ├── storefront.css  # Shared storefront header, catalog, cards, cart drawer
 │   ├── checkout.css    # Checkout + simulated payment
-│   └── orders.css      # Customer order history
+│   ├── orders.css      # Customer order history
+│   └── profile.css     # Account/profile settings page
 ├── js/
 │   ├── main.js         # Shared helpers: openModal, closeModal, toggleMenu
 │   ├── upload.js       # Drag & drop image component for [data-dropzone]
@@ -98,6 +101,7 @@ e_Koperasi/
 ├── checkout.php        # Pickup checkout (CSRF + stock locking)
 ├── payment.php         # Simulated payment success/failure/cancel
 ├── my_orders.php       # Customer order history
+├── profile.php         # Account/profile settings for all roles
 ├── login.php
 ├── register.php
 ├── logout.php

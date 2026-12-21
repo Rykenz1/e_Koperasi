@@ -28,7 +28,7 @@ function safe_login_redirect(?string $url): ?string
     }
 
     $path = $parts['path'] ?? '';
-    $allowed = ['index.php', 'checkout.php', 'payment.php', 'my_orders.php'];
+    $allowed = ['index.php', 'checkout.php', 'payment.php', 'my_orders.php', 'profile.php'];
     if (!in_array($path, $allowed, true)) {
         return null;
     }
@@ -71,13 +71,14 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $_SESSION['fullname']  = $user['fullname'];
                 $_SESSION['role']      = $user['role'];
 
-                // 5. Role-based redirection, honoring a safe storefront redirect
-                if ($user['role'] === 'Admin') {
+                // 5. Role-based redirection. Honor a safe redirect for all roles
+                // (e.g. profile.php), otherwise fall back to role defaults.
+                if ($redirect !== null) {
+                    header("Location: " . $redirect);
+                } elseif ($user['role'] === 'Admin') {
                     header("Location: admin_dashboard.php");
                 } elseif ($user['role'] === 'Staff') {
                     header("Location: outlet_dashboard.php");
-                } elseif ($redirect !== null) {
-                    header("Location: " . $redirect);
                 } else {
                     header("Location: index.php"); // Customer default
                 }

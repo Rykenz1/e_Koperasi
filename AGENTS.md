@@ -53,6 +53,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `checkout.php` | Pickup checkout; CSRF, stock locking, order/payment creation |
 | `payment.php` | Simulated payment success/failure/retry and cancel with stock restoration |
 | `my_orders.php` | Customer order history; clears the cart after a paid order |
+| `profile.php` | Account/profile settings for all roles: details, email, password |
 | `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config) |
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
 | `includes/upload_image.php` | Image validation, storage, and deletion |
@@ -66,6 +67,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `css/storefront.css` | Shared storefront header, catalog, cards, cart drawer |
 | `css/checkout.css` | Checkout and payment simulation styles |
 | `css/orders.css` | Customer order history styles |
+| `css/profile.css` | Account/profile settings styles |
 | `js/main.js` | `openModal`, `closeModal`, `toggleMenu`, outside-click close |
 | `js/upload.js` | Generic `[data-dropzone]` drag/drop image component |
 | `js/dashboard.js` | Sidebar toggle |

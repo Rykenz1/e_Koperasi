@@ -265,6 +265,7 @@ $storefront_config = [
         <nav class="store-nav" aria-label="Checkout navigation">
             <span class="store-user">Hi, <?php echo htmlspecialchars($customer['fullname']); ?></span>
             <a class="store-nav-link" href="my_orders.php">My Orders</a>
+            <a class="store-nav-link" href="profile.php">Profile</a>
             <a class="store-nav-link" href="logout.php" data-storefront-logout>Logout</a>
         </nav>
     </div>

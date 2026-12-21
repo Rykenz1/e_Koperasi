@@ -60,6 +60,7 @@ $storefront_config = [
                 <?php else: ?>
                     <a class="store-nav-link" href="<?php echo $role === 'Admin' ? 'admin_dashboard.php' : 'outlet_dashboard.php'; ?>">Dashboard</a>
                 <?php endif; ?>
+                <a class="store-nav-link" href="profile.php">Profile</a>
                 <a class="store-nav-link" href="logout.php" data-storefront-logout>Logout</a>
             <?php else: ?>
                 <a class="store-nav-link" href="login.php">Login</a>

@@ -748,6 +748,7 @@ if ($active_tab === 'logs') {
         </div>
         <div class="topbar-right">
             <span>Staff: <?php echo htmlspecialchars($_SESSION['fullname'] ?? $_SESSION['username']); ?></span>
+            <a href="profile.php" class="logout-btn">Profile</a>
             <button type="button" class="logout-btn" onclick="openModal('logoutModal')">Logout</button>
         </div>
     </header>

@@ -1025,8 +1025,8 @@ if ($res_staffs) {
         </div>
         <div class="topbar-right">
             <span>Welcome, <?php echo htmlspecialchars($_SESSION['fullname']); ?></span>
+            <a href="profile.php" class="logout-btn">Profile</a>
             <button type="button" class="logout-btn" onclick="openModal('logoutModal')">Logout</button>
-            <!-- <a href="logout.php" class="logout-btn">Logout</a> -->
         </div>
     </header>
 
