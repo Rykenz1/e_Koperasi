@@ -125,7 +125,21 @@ $conn->close();
 
         <div class="form-group">
             <label for="password">Password</label>
-            <input type="password" id="password" name="password" required>
+            <div class="password-field">
+                <input type="password" id="password" name="password" required>
+                <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false" title="Show password">
+                    <svg class="icon-eye" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"></path>
+                        <circle cx="12" cy="12" r="3"></circle>
+                    </svg>
+                    <svg class="icon-eye-off" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <path d="M3 3l18 18"></path>
+                        <path d="M10.7 6.1A11.5 11.5 0 0 1 12 6c6.5 0 10 6 10 6a16.9 16.9 0 0 1-3.8 4.4"></path>
+                        <path d="M9.5 9.6A3 3 0 0 0 12 15a3 3 0 0 0 2.2-1"></path>
+                        <path d="M6.2 6.3C2.8 8.2 2 12 2 12s3.5 6 10 6c1.8 0 3.4-.5 4.8-1.1"></path>
+                    </svg>
+                </button>
+            </div>
         </div>
 
         <button type="submit">Login</button>
@@ -136,5 +150,6 @@ $conn->close();
     </div>
 </div>
 
+<script src="js/auth.js"></script>
 </body>
 </html>
