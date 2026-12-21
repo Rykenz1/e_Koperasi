@@ -22,6 +22,36 @@
     const cartJsonEl = document.getElementById('cartJson');
     const placeOrderBtn = document.getElementById('placeOrderBtn');
     const noticeEl = document.getElementById('checkoutNotice');
+    const feeRow = document.getElementById('checkoutFeeRow');
+    const feeEl = document.getElementById('checkoutFee');
+    const deliveryFields = document.getElementById('deliveryFields');
+    const hostelInput = document.getElementById('hostelBlock');
+    const roomInput = document.getElementById('roomNumber');
+    const fulfilmentInputs = Array.from(document.querySelectorAll('input[name="fulfilment_method"]'));
+    const deliveryFee = Number(config.deliveryFee) || 0;
+
+    function isDelivery() {
+        const checked = fulfilmentInputs.find(input => input.checked);
+        return !!checked && checked.value === 'Delivery';
+    }
+
+    function updateFulfilment() {
+        const delivery = isDelivery();
+        if (deliveryFields) {
+            deliveryFields.hidden = !delivery;
+        }
+        if (hostelInput) {
+            hostelInput.disabled = !delivery;
+            hostelInput.required = delivery;
+        }
+        if (roomInput) {
+            roomInput.disabled = !delivery;
+            roomInput.required = delivery;
+        }
+        if (feeEl) {
+            feeEl.textContent = cartApi.formatMoney(deliveryFee);
+        }
+    }
 
     function setNotice(message) {
         if (!noticeEl) {
@@ -79,6 +109,9 @@
         if (!validItems.length) {
             emptyEl.hidden = false;
             totalEl.textContent = cartApi.formatMoney(0);
+            if (feeRow) {
+                feeRow.hidden = true;
+            }
             placeOrderBtn.disabled = true;
             cartJsonEl.value = '[]';
             return;
@@ -119,6 +152,13 @@
             itemsEl.appendChild(row);
         });
 
+        const delivery = isDelivery();
+        if (delivery) {
+            total += deliveryFee;
+        }
+        if (feeRow) {
+            feeRow.hidden = !delivery;
+        }
         totalEl.textContent = cartApi.formatMoney(total);
         placeOrderBtn.disabled = false;
         cartJsonEl.value = JSON.stringify(validItems.map(function (item) {
@@ -146,11 +186,19 @@
         placeOrderBtn.textContent = 'Placing order...';
     });
 
+    fulfilmentInputs.forEach(function (input) {
+        input.addEventListener('change', function () {
+            updateFulfilment();
+            render();
+        });
+    });
+
     window.addEventListener('storage', function (event) {
         if (event.key === cartApi.key) {
             render();
         }
     });
 
+    updateFulfilment();
     render();
 })();

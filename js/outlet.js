@@ -104,6 +104,17 @@ function filterInventory() {
     const outletName = queue && queue.dataset.outletName
         ? queue.dataset.outletName
         : 'this outlet';
+    let deliveryStaff = [];
+    if (queue && queue.dataset.deliveryStaff) {
+        try {
+            const parsed = JSON.parse(queue.dataset.deliveryStaff);
+            if (Array.isArray(parsed)) {
+                deliveryStaff = parsed;
+            }
+        } catch (error) {
+            deliveryStaff = [];
+        }
+    }
     let lastSignature = null;
     let inFlight = false;
     // Items are expanded by default; remember only the orders staff collapse so
@@ -119,13 +130,22 @@ function filterInventory() {
             order.fulfilment_method,
             order.total_amount,
             order.customer_name,
+            order.customer_phone,
+            order.delivery_id,
+            order.delivery_status,
+            order.delivery_staff_id,
+            order.delivery_staff_name,
+            order.hostel_block,
+            order.room_number,
             (Array.isArray(order.items) ? order.items : []).map(item => [
                 item.product_name,
                 item.quantity,
                 item.unit_price,
                 item.subtotal
             ].join('\u0003')).join('\u0004')
-        ].join('\u0001')).join('\u0002');
+        ].join('\u0001')).join('\u0002')
+            + '\u0005' + (Array.isArray(data.delivery_staff) ? data.delivery_staff : [])
+                .map(staff => [staff.user_id, staff.fullname].join('\u0001')).join('\u0002');
     }
 
     function applyCollapsed(card, collapsed) {
@@ -209,6 +229,11 @@ function filterInventory() {
         card.className = 'item-card order-card';
         card.dataset.orderId = String(order.order_id);
         const tokenLabel = order.order_token_label || '---';
+        const isDelivery = order.fulfilment_method === 'Delivery';
+        const deliveryStatus = order.delivery_status || null;
+        const canAssign = isDelivery && order.order_status === 'Ready'
+            && (deliveryStatus === 'Pending' || deliveryStatus === 'Assigned');
+        const canCancel = !(isDelivery && (deliveryStatus === 'Out_Of_Delivery' || deliveryStatus === 'Delivered'));
 
         const info = document.createElement('div');
         info.className = 'item-info';
@@ -220,6 +245,17 @@ function filterInventory() {
         statusBadge.textContent = order.order_status === 'Pending' ? 'Pending prepare' : order.order_status;
         heading.appendChild(statusBadge);
 
+        if (isDelivery && deliveryStatus) {
+            const deliveryBadge = document.createElement('span');
+            deliveryBadge.className = 'badge ' + (
+                deliveryStatus === 'Delivered' ? 'badge-active'
+                    : (deliveryStatus === 'Pending' ? 'badge-muted' : 'badge-low')
+            );
+            deliveryBadge.textContent = 'Delivery: ' + (order.delivery_status_label || deliveryStatus);
+            heading.appendChild(document.createTextNode(' '));
+            heading.appendChild(deliveryBadge);
+        }
+
         const details = document.createElement('p');
         details.append('Method: ');
         const method = document.createElement('strong');
@@ -229,8 +265,31 @@ function filterInventory() {
         total.textContent = 'RM ' + order.total_amount;
         details.append(total, ' \u2022 Placed: ', order.order_date);
 
+        const nodes = [heading, details];
+
+        if (isDelivery && order.hostel_block) {
+            const deliveryLine = document.createElement('p');
+            deliveryLine.className = 'order-delivery-line';
+            deliveryLine.append('Deliver to: ');
+            const address = document.createElement('strong');
+            address.textContent = order.hostel_block + ', Room ' + order.room_number;
+            deliveryLine.append(address);
+            if (order.customer_phone) {
+                deliveryLine.append(' \u2022 Phone: ');
+                const phone = document.createElement('strong');
+                phone.textContent = order.customer_phone;
+                deliveryLine.append(phone);
+            }
+            deliveryLine.append(' \u2022 Courier: ');
+            const courier = document.createElement('strong');
+            courier.textContent = order.delivery_staff_name || 'Not assigned';
+            deliveryLine.append(courier);
+            nodes.push(deliveryLine);
+        }
+
         const items = Array.isArray(order.items) ? order.items : [];
-        info.append(heading, details, makeItemsList(order));
+        nodes.push(makeItemsList(order));
+        info.append(...nodes);
 
         const actions = document.createElement('div');
         actions.className = 'card-actions';
@@ -244,54 +303,99 @@ function filterInventory() {
         toggle.setAttribute('aria-controls', 'order-items-' + order.order_id);
         actions.appendChild(toggle);
 
-        let nextStatus = null;
-        let buttonLabel = '';
         if (order.order_status === 'Pending') {
-            nextStatus = 'Ready';
-            buttonLabel = 'Mark Ready';
-        } else if (order.order_status === 'Ready') {
-            nextStatus = 'Completed';
-            buttonLabel = 'Complete Handover';
-        }
-
-        if (nextStatus) {
             const form = document.createElement('form');
             form.method = 'POST';
             form.append(
                 makeHiddenInput('csrf_token', CSRF_TOKEN),
                 makeHiddenInput('action', 'update_order_status'),
                 makeHiddenInput('order_id', order.order_id),
-                makeHiddenInput('order_status', nextStatus)
+                makeHiddenInput('order_status', 'Ready')
             );
             const button = document.createElement('button');
             button.type = 'submit';
             button.className = 'btn-quick';
-            button.textContent = buttonLabel;
+            button.textContent = 'Mark Ready';
+            form.appendChild(button);
+            actions.appendChild(form);
+        } else if (order.order_status === 'Ready' && canAssign) {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.className = 'assign-form';
+            form.append(
+                makeHiddenInput('csrf_token', CSRF_TOKEN),
+                makeHiddenInput('action', 'assign_delivery'),
+                makeHiddenInput('delivery_id', order.delivery_id)
+            );
+
+            const select = document.createElement('select');
+            select.name = 'staff_delivery_id';
+            select.className = 'assign-select';
+            select.required = true;
+
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.disabled = true;
+            placeholder.selected = !order.delivery_staff_id;
+            placeholder.textContent = deliveryStaff.length ? 'Choose courier' : 'No delivery staff';
+            select.appendChild(placeholder);
+
+            deliveryStaff.forEach(staff => {
+                const option = document.createElement('option');
+                option.value = String(staff.user_id);
+                option.textContent = staff.fullname;
+                option.selected = Number(order.delivery_staff_id) === Number(staff.user_id);
+                select.appendChild(option);
+            });
+            form.appendChild(select);
+
+            const button = document.createElement('button');
+            button.type = 'submit';
+            button.className = 'btn-quick';
+            button.textContent = order.delivery_staff_id ? 'Reassign' : 'Assign Courier';
+            button.disabled = deliveryStaff.length === 0;
+            form.appendChild(button);
+            actions.appendChild(form);
+        } else if (order.order_status === 'Ready' && !isDelivery) {
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.append(
+                makeHiddenInput('csrf_token', CSRF_TOKEN),
+                makeHiddenInput('action', 'update_order_status'),
+                makeHiddenInput('order_id', order.order_id),
+                makeHiddenInput('order_status', 'Completed')
+            );
+            const button = document.createElement('button');
+            button.type = 'submit';
+            button.className = 'btn-quick';
+            button.textContent = 'Complete Handover';
             form.appendChild(button);
             actions.appendChild(form);
         }
 
         // Staff-initiated cancellation restores stock server-side; confirm first.
-        const cancelForm = document.createElement('form');
-        cancelForm.method = 'POST';
-        cancelForm.append(
-            makeHiddenInput('csrf_token', CSRF_TOKEN),
-            makeHiddenInput('action', 'cancel_order'),
-            makeHiddenInput('order_id', order.order_id)
-        );
-        cancelForm.addEventListener('submit', function (event) {
-            if (!window.confirm('Cancel order #' + tokenLabel + ' and restore its stock?')) {
-                event.preventDefault();
-            }
-        });
+        if (canCancel) {
+            const cancelForm = document.createElement('form');
+            cancelForm.method = 'POST';
+            cancelForm.append(
+                makeHiddenInput('csrf_token', CSRF_TOKEN),
+                makeHiddenInput('action', 'cancel_order'),
+                makeHiddenInput('order_id', order.order_id)
+            );
+            cancelForm.addEventListener('submit', function (event) {
+                if (!window.confirm('Cancel order #' + tokenLabel + ' and restore its stock?')) {
+                    event.preventDefault();
+                }
+            });
 
-        const cancelBtn = document.createElement('button');
-        cancelBtn.type = 'submit';
-        cancelBtn.className = 'btn-quick btn-cancel';
-        cancelBtn.textContent = 'Cancel Order';
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'submit';
+            cancelBtn.className = 'btn-quick btn-cancel';
+            cancelBtn.textContent = 'Cancel Order';
 
-        cancelForm.appendChild(cancelBtn);
-        actions.appendChild(cancelForm);
+            cancelForm.appendChild(cancelBtn);
+            actions.appendChild(cancelForm);
+        }
 
         card.append(info, actions);
         bindToggle(toggle);
@@ -303,7 +407,11 @@ function filterInventory() {
         if (badge) {
             badge.textContent = String(data.count);
         }
-        if (!queue) {
+        if (queue) {
+            if (Array.isArray(data.delivery_staff)) {
+                deliveryStaff = data.delivery_staff;
+            }
+        } else {
             return;
         }
 

@@ -2,6 +2,7 @@
 // my_orders.php - Customer order history
 require_once 'includes/db_connect.php';
 require_once 'includes/storefront_helpers.php';
+require_once 'includes/delivery_helpers.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role    = $_SESSION['role'] ?? '';
@@ -12,7 +13,13 @@ if (!$user_id) {
 }
 
 if ($role !== 'Customer') {
-    header('Location: ' . ($role === 'Admin' ? 'admin_dashboard.php' : 'outlet_dashboard.php'));
+    if ($role === 'Admin') {
+        header('Location: admin_dashboard.php');
+    } elseif ($role === 'Delivery') {
+        header('Location: delivery_dashboard.php');
+    } else {
+        header('Location: outlet_dashboard.php');
+    }
     exit();
 }
 
@@ -24,15 +31,19 @@ $cancelled_id  = isset($_GET['order_id']) ? intval($_GET['order_id']) : 0;
 
 $orders = [];
 $stmt = $conn->prepare("
-    SELECT o.order_id, o.order_date, o.fulfilment_method, o.order_status, o.total_amount,
+    SELECT o.order_id, o.order_date, o.fulfilment_method, o.order_status, o.total_amount, o.delivery_fee,
            ou.outlet_id, ou.outlet_name, ou.location,
            p.payment_method, p.payment_status, p.payment_date, p.transaction_reference,
+           d.hostel_block, d.room_number, d.delivery_status, d.date_of_delivery,
+           ds.fullname AS delivery_staff_name,
            oi.order_item_id, oi.quantity, oi.unit_price, oi.subtotal,
            pr.product_id, pr.product_name, pr.image_url, pr.group_id, pr.variant_name,
            g.group_name
     FROM orders o
     JOIN outlet ou ON ou.outlet_id = o.outlet_id
     LEFT JOIN payment p ON p.order_id = o.order_id
+    LEFT JOIN delivery d ON d.order_id = o.order_id
+    LEFT JOIN user ds ON ds.user_id = d.staff_delivery_id
     JOIN order_item oi ON oi.order_id = o.order_id
     JOIN product pr ON pr.product_id = oi.product_id
     LEFT JOIN product_group g ON g.group_id = pr.group_id
@@ -53,6 +64,12 @@ while ($row = $result->fetch_assoc()) {
             'fulfilment_method'     => $row['fulfilment_method'],
             'order_status'          => $row['order_status'],
             'total_amount'          => (float)$row['total_amount'],
+            'delivery_fee'          => (float)($row['delivery_fee'] ?? 0),
+            'hostel_block'          => $row['hostel_block'] ?? null,
+            'room_number'           => $row['room_number'] ?? null,
+            'delivery_status'       => $row['delivery_status'] ?? null,
+            'date_of_delivery'      => $row['date_of_delivery'] ?? null,
+            'delivery_staff_name'   => $row['delivery_staff_name'] ?? null,
             'outlet_id'             => intval($row['outlet_id']),
             'outlet_name'           => $row['outlet_name'],
             'location'              => $row['location'],
@@ -133,13 +150,14 @@ $orders_page = [
 <main class="store-main orders-main">
     <div class="orders-heading">
         <h1>My Orders</h1>
-        <p>Track your pickup orders, payment status, and item breakdown.</p>
+        <p>Track your pickup and delivery orders, payment status, and item breakdown.</p>
     </div>
 
     <?php if ($placed_order): ?>
         <div class="alert alert-success">
-            Payment successful. Order #<?php echo intval($placed_order['order_id']); ?> is pending pickup at
-            <?php echo htmlspecialchars($placed_order['outlet_name']); ?>.
+            Payment successful. Order #<?php echo intval($placed_order['order_id']); ?> is pending
+            <?php echo $placed_order['fulfilment_method'] === 'Delivery' ? 'preparation for delivery' : 'pickup'; ?>
+            at <?php echo htmlspecialchars($placed_order['outlet_name']); ?>.
         </div>
     <?php endif; ?>
 
@@ -156,7 +174,7 @@ $orders_page = [
     <?php if (empty($orders)): ?>
         <div class="orders-empty">
             <h2>No orders yet</h2>
-            <p>Your pickup orders will appear here after checkout.</p>
+            <p>Your pickup and delivery orders will appear here after checkout.</p>
             <a class="btn-outline" href="index.php">Browse the storefront</a>
         </div>
     <?php else: ?>
@@ -183,14 +201,34 @@ $orders_page = [
                             <span class="badge <?php echo storefront_payment_badge_class($order['payment_status']); ?>">
                                 Payment: <?php echo htmlspecialchars($payment_status); ?>
                             </span>
+                            <?php if ($order['fulfilment_method'] === 'Delivery' && !empty($order['delivery_status'])): ?>
+                                <span class="badge <?php echo delivery_status_badge_class($order['delivery_status']); ?>">
+                                    Delivery: <?php echo htmlspecialchars(delivery_status_label($order['delivery_status'])); ?>
+                                </span>
+                            <?php endif; ?>
                         </div>
                     </header>
 
                     <div class="order-meta">
                         <span>Method: <strong><?php echo htmlspecialchars($order['fulfilment_method']); ?></strong></span>
                         <span>Total: <strong><?php echo storefront_money($order['total_amount']); ?></strong></span>
+                        <?php if ($order['delivery_fee'] > 0): ?>
+                            <span>Delivery fee: <strong><?php echo storefront_money($order['delivery_fee']); ?></strong></span>
+                        <?php endif; ?>
                         <span>Payment: <strong><?php echo htmlspecialchars(storefront_payment_method_label($order['payment_method'])); ?></strong></span>
                     </div>
+
+                    <?php if ($order['fulfilment_method'] === 'Delivery' && !empty($order['hostel_block'])): ?>
+                        <div class="order-meta order-delivery-meta">
+                            <span>Deliver to: <strong><?php echo htmlspecialchars($order['hostel_block']); ?>, Room <?php echo htmlspecialchars($order['room_number']); ?></strong></span>
+                            <?php if (!empty($order['delivery_staff_name'])): ?>
+                                <span>Courier: <strong><?php echo htmlspecialchars($order['delivery_staff_name']); ?></strong></span>
+                            <?php endif; ?>
+                            <?php if (!empty($order['date_of_delivery'])): ?>
+                                <span>Delivered: <strong><?php echo htmlspecialchars($order['date_of_delivery']); ?></strong></span>
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
 
                     <div class="order-items">
                         <?php foreach ($order['items'] as $item): ?>

@@ -58,7 +58,11 @@ $storefront_config = [
                 <?php if ($is_customer): ?>
                     <a class="store-nav-link" href="my_orders.php">My Orders</a>
                 <?php else: ?>
-                    <a class="store-nav-link" href="<?php echo $role === 'Admin' ? 'admin_dashboard.php' : 'outlet_dashboard.php'; ?>">Dashboard</a>
+                    <a class="store-nav-link" href="<?php
+                        echo $role === 'Admin'
+                            ? 'admin_dashboard.php'
+                            : ($role === 'Delivery' ? 'delivery_dashboard.php' : 'outlet_dashboard.php');
+                    ?>">Dashboard</a>
                 <?php endif; ?>
                 <a class="store-nav-link" href="profile.php">Profile</a>
                 <a class="store-nav-link" href="logout.php" data-storefront-logout>Logout</a>

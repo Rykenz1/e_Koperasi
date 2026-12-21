@@ -10,7 +10,7 @@ if (!$user_id) {
 }
 
 $role = $_SESSION['role'] ?? '';
-$allowed_roles = ['Admin', 'Staff', 'Customer'];
+$allowed_roles = ['Admin', 'Staff', 'Delivery', 'Customer'];
 if (!in_array($role, $allowed_roles, true)) {
     header('Location: login.php');
     exit();
@@ -23,6 +23,9 @@ function profile_redirect_target(string $role): string
     }
     if ($role === 'Staff') {
         return 'outlet_dashboard.php';
+    }
+    if ($role === 'Delivery') {
+        return 'delivery_dashboard.php';
     }
     return 'index.php';
 }

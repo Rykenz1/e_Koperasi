@@ -1,0 +1,199 @@
+/* ==========================================================================
+   e-Koperasi - Delivery Dashboard
+   Loaded after style.css and dashboard.css.
+   ========================================================================== */
+
+.delivery-main {
+    max-width: 1080px;
+}
+
+.outlet-pill {
+    background: rgba(255, 255, 255, 0.18);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.delivery-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 22px;
+}
+
+.delivery-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    border: 1px solid #CBD5E1;
+    border-radius: 999px;
+    background: #F8FAFC;
+    color: var(--text-dark);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+
+.delivery-tab:hover {
+    border-color: var(--primary-blue);
+    background: var(--light-blue-bg);
+}
+
+.delivery-tab.active {
+    background: var(--primary-blue);
+    border-color: var(--primary-blue);
+    color: var(--white);
+}
+
+.delivery-count {
+    min-width: 24px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(0, 71, 171, 0.12);
+    color: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.delivery-tab.active .delivery-count {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.delivery-list {
+    max-width: 960px;
+    gap: 14px;
+}
+
+.delivery-card {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 18px 22px;
+}
+
+.delivery-card .item-info {
+    flex: 1 1 320px;
+    min-width: 0;
+}
+
+.delivery-card h3 {
+    flex-wrap: wrap;
+}
+
+.delivery-line {
+    margin-top: 4px;
+    line-height: 1.5;
+}
+
+.delivery-privacy-note {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border: 1px dashed #BFDBFE;
+    border-radius: 8px;
+    background: #EFF6FF;
+    color: #1E40AF;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.delivery-items {
+    list-style: none;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    background: #F8FAFC;
+    border: 1px solid #D0E1F9;
+    border-radius: 8px;
+    display: grid;
+    gap: 6px;
+}
+
+.delivery-items li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--text-dark);
+}
+
+.delivery-item-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.delivery-item-qty {
+    color: var(--primary-blue);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.delivery-item-price {
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.delivery-items-empty {
+    color: var(--text-muted);
+}
+
+.delivery-empty {
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+/* style.css only defines the base/active/inactive/role badges. */
+.badge-low {
+    background-color: #FEF3C7;
+    color: #92400E;
+}
+
+.badge-muted {
+    background-color: #E2E8F0;
+    color: #475569;
+}
+
+.delivery-card .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.btn-quick {
+    background-color: var(--primary-blue);
+    color: var(--white);
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-quick:hover {
+    background-color: var(--accent-blue);
+}
+
+@media (max-width: 600px) {
+    .delivery-card {
+        padding: 16px;
+    }
+
+    .delivery-card .card-actions {
+        width: 100%;
+    }
+
+    .delivery-card .card-actions form,
+    .delivery-card .card-actions button {
+        width: 100%;
+    }
+
+    .delivery-tab {
+        font-size: 13px;
+        padding: 8px 12px;
+    }
+}

@@ -5,9 +5,9 @@ stack and vanilla HTML/CSS/JS.
 
 ## Features
 
-- Role-based login for `Admin`, `Staff`, and `Customer` accounts.
+- Role-based login for `Admin`, `Staff`, `Delivery`, and `Customer` accounts.
 - **Admin dashboard**
-  - Manage outlets and staff accounts.
+  - Manage outlets and staff accounts, including outlet-bound Delivery accounts.
   - Master catalog with search and category/group/branch/stock filters.
   - Product groups/variants (e.g. Fanta Orange, Fanta Grape), each variant with
     its own price and image.
@@ -26,13 +26,25 @@ stack and vanilla HTML/CSS/JS.
     counter updating on every tab. `Pending` is displayed as "Pending prepare".
   - Read-only Order History tab for Completed/Cancelled orders, and a
     "Cancel Order" action on active cards that restores stock in a transaction
-    and refunds a `Success` payment.
+    and refunds a `Success` payment. Delivery orders show the hostel address,
+    courier, and delivery status; staff assign or reassign a ready delivery to
+    a Delivery account at the same outlet.
+- **Delivery dashboard (`Delivery` role)**
+  - Outlet-bound courier accounts see **My Deliveries**, an **Available for
+    Delivery** pool of ready unassigned paid orders, and **History**.
+  - Couriers can atomically claim an available delivery or handle one assigned
+    by outlet staff, then start delivery and mark it delivered. Marking
+    delivered completes the order and records `date_of_delivery` in the same
+    transaction. Lists poll every 4 seconds.
 - **Customer storefront**
-  - Guest browsing and customer login/register; admin/staff see a Dashboard link.
+  - Guest browsing and customer login/register; admin/staff/delivery accounts
+    see a Dashboard link.
   - Branch selector for active outlets with location, contact, and operating hours.
   - Live search, category pills, in-stock filter, grouped variants, and stock badges.
   - Per-outlet `localStorage` cart with quantity limits and outlet/account scoping.
-  - Pickup-only checkout, simulated payment, retry/cancel, and order history.
+  - Pickup or hostel delivery checkout (RM 1.50 delivery fee, hostel block and
+    room number required), simulated payment, retry/cancel, and order history
+    with delivery status.
 - Profile management for every signed-in role: update username/name/phone,
   change email with current-password confirmation, and change password. Login,
   register, and profile password fields include a show/hide toggle.
@@ -60,6 +72,8 @@ sudo /opt/lampp/lampp start
 # Existing database upgrading an older dump:
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/001_order_tokens.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/002_delivery_system.sql
 
 # Serve the app from the repository root
 /opt/lampp/bin/php -S localhost:8000
@@ -85,6 +99,7 @@ e_Koperasi/
 │   ├── dashboard.css   # Shared dashboard chrome: topbar, sidebar, cards, FAB
 │   ├── inventory.css   # Shared inventory cards, filters, badges, stock tables
 │   ├── outlet.css      # Outlet dashboard only (loads after the shared files)
+│   ├── delivery.css    # Delivery dashboard styles
 │   ├── auth.css        # login.php, register.php, forgot_password.php (self-contained)
 │   ├── storefront.css  # Shared storefront header, catalog, cards, cart drawer
 │   ├── checkout.css    # Checkout + simulated payment
@@ -97,20 +112,24 @@ e_Koperasi/
 │   ├── dashboard.js    # Sidebar toggle (used by both dashboards)
 │   ├── admin.js        # admin_dashboard.php only
 │   ├── outlet.js       # outlet_dashboard.php only
+│   ├── delivery.js     # delivery_dashboard.php only (4s delivery polling)
 │   ├── storefront.js   # Cart helpers + storefront UI; exposes window.StorefrontCart
 │   ├── checkout.js     # Builds and submits the checkout payload
 │   └── orders.js       # Clears the cart after a paid order
 ├── api/
-│   └── fetch_orders.php    # JSON order-queue feed for the outlet dashboard
+│   ├── fetch_orders.php       # JSON order-queue feed for the outlet dashboard
+│   └── fetch_deliveries.php   # JSON job feed for the Delivery dashboard
 ├── includes/
 │   ├── db_connect.php        # DB connection + session_start() (tracked, env-driven)
 │   ├── csrf_helpers.php      # Shared CSRF token/field/validation helpers
 │   ├── upload_image.php      # Image validation, storage, and deletion
 │   ├── storefront_helpers.php # Outlet/catalog/stock/CSRF/audit helpers
-│   └── order_queue_helpers.php # Active queue + order history queries with item lines
+│   ├── order_queue_helpers.php # Active queue + order history queries with delivery fields
+│   ├── order_token_helpers.php # Per-outlet daily token allocation/formatting
+│   └── delivery_helpers.php    # Delivery fee, status labels, courier + job queries
 ├── uploads/products/   # Uploaded product images (placeholder + .htaccess tracked)
 ├── index.php           # Public customer storefront
-├── checkout.php        # Pickup checkout (CSRF + stock locking)
+├── checkout.php        # Pickup or delivery checkout (CSRF + stock locking)
 ├── payment.php         # Simulated payment success/failure/cancel
 ├── my_orders.php       # Customer order history
 ├── profile.php         # Account/profile settings for all roles
@@ -120,6 +139,7 @@ e_Koperasi/
 ├── logout.php
 ├── admin_dashboard.php
 ├── outlet_dashboard.php
+├── delivery_dashboard.php # Delivery staff jobs, available pool, history
 ├── e_koperasi_db.sql   # Local schema/data dump (gitignored)
 ├── db/migrations/      # Versioned schema migrations (committed)
 ├── run_php.sh          # Local convenience launcher (gitignored)
@@ -140,8 +160,8 @@ Main tables:
 | `product` | Catalog products and variants |
 | `outlet_inventory` | Per-branch stock, reorder level, and availability |
 | `inventory_transaction` | Stock audit trail |
-| `order_token_counter` | Per-outlet, per-day allocator for 3-digit pickup tokens |
-| `orders`, `order_item`, `payment`, `delivery` | Order and fulfilment records |
+| `order_token_counter` | Per-outlet, per-day allocator for 3-digit order tokens |
+| `orders`, `order_item`, `payment`, `delivery` | Order, payment, and delivery records |
 
 ### Product groups and variants
 
@@ -175,22 +195,26 @@ Admin inventory URLs:
 - The cart is stored in `localStorage` under `ekoperasi_storefront_cart_v1`,
   scoped by outlet and account. Switching outlets with items prompts before
   clearing; logging out clears it.
-- Checkout is pickup only (delivery is disabled because
-  `delivery.staff_delivery_id` is `UNIQUE`). The server re-reads prices, locks
-  stock with `FOR UPDATE`, allocates the next per-outlet daily order token
-  (`001`–`999`, reset each day per outlet) via `order_token_counter`, writes
-  `order_item` plus `Stock_Out` audit rows, and creates a `payment` row with
-  status `Pending`. The token is display-only; `order_id` remains the internal
-  key. Orders above 999 per outlet per day are rejected.
+- Checkout supports pickup or delivery. Delivery adds a RM 1.50 fee
+  (`orders.delivery_fee` included in `orders.total_amount` and `payment.amount`)
+  and requires `hostel_block` and `room_number`, stored on a `delivery` row
+  created inside the same transaction. The server re-reads prices, locks stock
+  with `FOR UPDATE`, allocates the next per-outlet daily order token
+  (`001`–`999`) via `order_token_counter`, writes `order_item` plus `Stock_Out`
+  audit rows, and creates a `payment` row with status `Pending`. The token is
+  display-only; `order_id` remains the internal key. Orders above 999 per outlet
+  per day are rejected.
 - `payment.php` is a demo gateway: "Payment Successful" sets the payment to
   `Success` while the order stays `Pending`; "Payment Failed" leaves it
   `Pending` for retry. Cancelling after a failure sets the order to `Cancelled`,
-  restores stock, and writes `Stock_In` audit rows.
+  deletes any linked `delivery` row, restores stock, and writes `Stock_In` audit
+  rows.
 - A successful payment redirects to `my_orders.php` with a one-time cart-clear
   flag. `login.php` accepts `?redirect=` only for `index.php`, `checkout.php`,
   `payment.php`, `my_orders.php`, and `profile.php`, and honors a safe redirect
   for all roles; otherwise Admin goes to `admin_dashboard.php`, Staff to
-  `outlet_dashboard.php`, and Customer to `index.php`.
+  `outlet_dashboard.php`, Delivery to `delivery_dashboard.php`, and Customer to
+  `index.php`.
 - The login page links to `forgot_password.php`. There is no mail/SMTP setup, so
   reset is self-service: the user enters the username, email, and phone number
   on file; a matching row opens a 10-minute verified window to set a new
@@ -202,24 +226,48 @@ Admin inventory URLs:
 - `js/outlet.js` polls `api/fetch_orders.php` every 4 seconds. The sidebar
   counter updates on every tab; the card list is rebuilt only on the orders tab
   and only when its data changes.
-- The endpoint returns `{ count, orders }` and is restricted to Staff/Admin
-  sessions with an assigned `outlet_id`; unauthorized callers receive HTTP 401.
-  Orders are scoped to that outlet and limited to `Pending`/`Ready` orders whose
-  payment is `Success` (unpaid/failed orders stay hidden). Each order includes
-  an `items` array (name, quantity, unit price, subtotal).
+- The endpoint returns `{ count, orders, delivery_staff }` and is restricted to
+  Staff/Admin sessions with an assigned `outlet_id`; unauthorized callers receive
+  HTTP 401. Orders are scoped to that outlet and limited to `Pending`/`Ready`
+  orders whose payment is `Success` (unpaid/failed orders stay hidden). Each
+  order includes an `items` array (name, quantity, unit price, subtotal) and,
+  for delivery orders, address/status/courier fields.
 - Required items are expanded by default on each order card. The `Hide Items` /
   `Show Items` button collapses just that order's list; collapsed orders are
   remembered across poll-driven rebuilds.
-- Polled cards mirror the server-rendered markup and submit the same
-  `update_order_status` POST (`Pending` → `Ready` → `Completed`). Order cards
-  in the active queue and history show the 3-digit `order_token` (for example
-  `Order #005`) instead of `order_id`; actions and polling still use `order_id`
-  internally. `Pending` orders display as "Pending prepare".
+- Polled cards mirror the server-rendered markup and submit the same status POST
+  (`Pending` → `Ready`; pickup `Ready` → `Completed`). Delivery orders cannot be
+  completed from the outlet dashboard: staff assign/reassign a same-outlet
+  Delivery account once the order is `Ready`, and the courier completes it.
+  Order cards in the active queue and history show the 3-digit `order_token` (for
+  example `Order #005`) instead of `order_id`; actions and polling still use
+  `order_id` internally. `Pending` orders display as "Pending prepare".
 - Order cards also expose a "Cancel Order" action (`action=cancel_order`) for
-  `Pending`/`Ready` orders: it restores stock, writes `Stock_In` audit rows, and
-  flips a `Success` payment to `Refunded`. The sidebar "Orders" group also has a
-  read-only "Order History" sub-tab listing Completed/Cancelled orders for the
-  outlet.
+  `Pending`/`Ready` orders: it restores stock, writes `Stock_In` audit rows,
+  deletes any linked delivery row, and flips a `Success` payment to `Refunded`.
+  Cancellation is blocked once a delivery is `Out_Of_Delivery`. The sidebar
+  "Orders" group also has a read-only "Order History" sub-tab listing
+  Completed/Cancelled orders for the outlet.
+
+### Delivery workflow
+
+- Delivery accounts use a dedicated `Delivery` role and require an `outlet_id`;
+  each account serves only its assigned outlet. Login default is
+  `delivery_dashboard.php`; `profile.php` returns there.
+- A delivery order starts with `orders.order_status = Pending` and a `delivery`
+  row in `Pending` with `staff_delivery_id = NULL`. Once paid and marked `Ready`
+  by outlet staff, it appears in the **Available for Delivery** pool.
+- Outlet staff can assign a `Pending` or `Assigned` ready delivery to any
+  `Delivery` account at the same outlet, and can reassign until the courier
+  starts. Alternatively, a Delivery account can atomically claim an unassigned
+  ready job; only one claim succeeds.
+- Couriers move `Assigned` → `Out_Of_Delivery` → `Delivered`. Marking delivered
+  sets `date_of_delivery`, sets `delivery_status = 'Delivered'`, and sets
+  `orders.order_status = 'Completed'` in the same transaction.
+- Available-pool cards and API entries hide customer name, phone, room number,
+  and item lines until the job is claimed. `api/fetch_deliveries.php` returns
+  `{ mine, available, history, counts }` and is restricted to Delivery sessions
+  with an outlet (HTTP 401 otherwise).
 
 ## Conventions
 
@@ -274,7 +322,11 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l profile.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
 /opt/lampp/bin/php -l includes/order_queue_helpers.php
+/opt/lampp/bin/php -l includes/order_token_helpers.php
+/opt/lampp/bin/php -l includes/delivery_helpers.php
 /opt/lampp/bin/php -l api/fetch_orders.php
+/opt/lampp/bin/php -l api/fetch_deliveries.php
+/opt/lampp/bin/php -l delivery_dashboard.php
 ```
 
 Then check the affected page in a browser with a valid session and inspect the
@@ -284,8 +336,14 @@ grouped-variant edit restrictions.
 
 For the storefront, check guest browsing, outlet switching with a non-empty
 cart, variant switching, quantity/stock limits, guest checkout redirect-back,
-pickup checkout, simulated success/failure/retry/cancel, stock restoration, and
-cart clearing after a paid order.
+pickup checkout, delivery checkout with the RM 1.50 fee and address validation,
+simulated success/failure/retry/cancel, stock restoration, and cart clearing
+after a paid order.
+
+For delivery, create Delivery accounts per outlet, then exercise available-pool
+claiming, staff assign/reassign, `Start Delivery`, `Mark Delivered` (order
+becomes `Completed`), cancellation blocked while out for delivery, and
+`api/fetch_deliveries.php` returning 401 for guest/staff/customer callers.
 
 For the live queue, check the endpoint as a guest/customer (401) and as staff
 (JSON), confirm another outlet's orders are excluded, then use a paid order
@@ -304,7 +362,11 @@ For the live queue, check the endpoint as a guest/customer (401) and as staff
   honoured for all roles and limited to `index.php`, `checkout.php`,
   `payment.php`, `my_orders.php`, and `profile.php`.
 - `payment.php` deliberately keeps `order_status = 'Pending'` after a successful
-  payment; staff still mark orders `Ready`/`Completed` from their dashboards.
+  payment; outlet staff mark pickup orders `Ready`/`Completed`, while delivery
+  orders are completed by the assigned courier.
+- Delivery accounts are outlet-bound and use the dedicated `Delivery` role; the
+  delivery migration must be applied before checkout inserts delivery rows or
+  admin creates Delivery accounts.
 - The `localStorage` cart is client-side only. Server prices and stock are
   always revalidated in `checkout.php`, so tampered cart data cannot change
   totals or oversell stock.

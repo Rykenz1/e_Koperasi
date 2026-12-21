@@ -18,7 +18,13 @@ if (!$user_id) {
 }
 
 if ($role !== 'Customer') {
-    header('Location: ' . ($role === 'Admin' ? 'admin_dashboard.php' : 'outlet_dashboard.php'));
+    if ($role === 'Admin') {
+        header('Location: admin_dashboard.php');
+    } elseif ($role === 'Delivery') {
+        header('Location: delivery_dashboard.php');
+    } else {
+        header('Location: outlet_dashboard.php');
+    }
     exit();
 }
 
@@ -35,7 +41,7 @@ function load_payment_order($conn, int $order_id, int $user_id): ?array
 {
     $stmt = $conn->prepare("
         SELECT o.order_id, o.user_id, o.outlet_id, o.order_date,
-               o.fulfilment_method, o.order_status, o.total_amount,
+               o.fulfilment_method, o.order_status, o.total_amount, o.delivery_fee,
                ou.outlet_name, ou.location,
                p.payment_id, p.amount, p.payment_method, p.payment_status,
                p.payment_date, p.transaction_reference
@@ -178,6 +184,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $cancel_stmt->execute();
                 $cancel_stmt->close();
 
+                $delete_delivery = $conn->prepare("DELETE FROM delivery WHERE order_id = ?");
+                $delete_delivery->bind_param('i', $order_id);
+                $delete_delivery->execute();
+                $delete_delivery->close();
+
                 $conn->commit();
 
                 header('Location: my_orders.php?payment=cancelled&order_id=' . $order_id);
@@ -296,6 +307,12 @@ $storefront_config = [
                     <strong><?php echo storefront_money($item['subtotal']); ?></strong>
                 </div>
             <?php endforeach; ?>
+            <?php if ((float)$order['delivery_fee'] > 0): ?>
+                <div class="payment-order-item">
+                    <span>Delivery fee</span>
+                    <strong><?php echo storefront_money($order['delivery_fee']); ?></strong>
+                </div>
+            <?php endif; ?>
         </div>
     </section>
 
@@ -306,7 +323,10 @@ $storefront_config = [
         </section>
     <?php elseif ($order['payment_status'] === 'Success'): ?>
         <section class="payment-panel">
-            <div class="payment-success-note">Payment successful. Your order is pending pickup at the outlet.</div>
+            <div class="payment-success-note">
+                Payment successful. Your order is pending
+                <?php echo $order['fulfilment_method'] === 'Delivery' ? 'preparation for delivery.' : 'pickup at the outlet.'; ?>
+            </div>
             <a class="btn-outline" href="my_orders.php">View My Orders</a>
         </section>
     <?php elseif (empty($order['payment_id'])): ?>

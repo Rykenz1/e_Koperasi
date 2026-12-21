@@ -78,6 +78,10 @@
     color: var(--text-dark);
 }
 
+.order-delivery-meta {
+    border-top: 1px solid #F1F5F9;
+}
+
 .order-items {
     padding: 8px 22px;
 }

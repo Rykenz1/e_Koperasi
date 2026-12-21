@@ -79,6 +79,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                     header("Location: admin_dashboard.php");
                 } elseif ($user['role'] === 'Staff') {
                     header("Location: outlet_dashboard.php");
+                } elseif ($user['role'] === 'Delivery') {
+                    header("Location: delivery_dashboard.php");
                 } else {
                     header("Location: index.php"); // Customer default
                 }
