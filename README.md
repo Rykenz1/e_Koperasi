@@ -45,6 +45,19 @@ stack and vanilla HTML/CSS/JS.
   - Pickup or hostel delivery checkout (RM 1.50 delivery fee, hostel block and
     room number required), simulated payment, retry/cancel, and order history
     with delivery status.
+- **Reports (`reports.php`, Admin + Staff)**
+  - Read-only sales report scoped by a period filter (Today, Last 7 days, Last 30 days, This month, This year, or a custom range up to 366 days).
+  - Admin sees all outlets by default or filters to one outlet, and gets an
+    outlet performance comparison table in the all-outlets view. Staff are
+    locked to their own outlet.
+  - KPI cards for revenue (including delivery fees), paid orders, average order
+    value, completed orders, and cancelled orders.
+  - CSS-only revenue trend bar chart (daily totals, or monthly totals for spans
+    over 62 days) with y-axis gridlines, best/active/average summary cards, and
+    value labels above bars when the range has at most 7 buckets. Also top
+    products by quantity, category share, payment method split, and pickup vs
+    delivery split with average delivery time.
+  - No CSV export; the page is on-screen only and needs no schema changes.
 - Profile management for every signed-in role: update username/name/phone,
   change email with current-password confirmation, and change password. Login,
   register, and profile password fields include a show/hide toggle.
@@ -106,7 +119,8 @@ e_Koperasi/
 │   ├── storefront.css  # Shared storefront header, catalog, cards, cart drawer
 │   ├── checkout.css    # Checkout + simulated payment
 │   ├── orders.css      # Customer order history
-│   └── profile.css     # Account/profile settings page
+│   ├── profile.css     # Account/profile settings page
+│   └── reports.css     # Sales reports page (reports.php)
 ├── js/
 │   ├── main.js         # Shared helpers: openModal, closeModal, toggleMenu
 │   ├── auth.js         # Password show/hide toggle (login, register, profile)
@@ -128,7 +142,8 @@ e_Koperasi/
 │   ├── storefront_helpers.php # Outlet/catalog/stock/CSRF/audit helpers
 │   ├── order_queue_helpers.php # Active queue + order history queries with delivery fields
 │   ├── order_token_helpers.php # Per-outlet daily token allocation/formatting
-│   └── delivery_helpers.php    # Delivery fee, status labels, courier + job queries
+│   ├── delivery_helpers.php    # Delivery fee, status labels, courier + job queries
+│   └── report_helpers.php      # Read-only report period resolution + sales queries
 ├── uploads/products/   # Uploaded product images (placeholder + .htaccess tracked)
 ├── index.php           # Public customer storefront
 ├── checkout.php        # Pickup or delivery checkout (CSRF + stock locking)
@@ -142,6 +157,7 @@ e_Koperasi/
 ├── admin_dashboard.php
 ├── outlet_dashboard.php
 ├── delivery_dashboard.php # Delivery staff jobs, available pool, history
+├── reports.php         # Sales reports (Admin all outlets / Staff own outlet)
 ├── e_koperasi_db.sql   # Local schema/data dump (gitignored)
 ├── db/migrations/      # Versioned schema migrations (committed)
 ├── run_php.sh          # Local convenience launcher (gitignored)
@@ -336,6 +352,8 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l api/fetch_orders.php
 /opt/lampp/bin/php -l api/fetch_deliveries.php
 /opt/lampp/bin/php -l delivery_dashboard.php
+/opt/lampp/bin/php -l reports.php
+/opt/lampp/bin/php -l includes/report_helpers.php
 ```
 
 Then check the affected page in a browser with a valid session and inspect the
@@ -358,6 +376,12 @@ For the live queue, check the endpoint as a guest/customer (401) and as staff
 (JSON), confirm another outlet's orders are excluded, then use a paid order
 (`payment_status = 'Success'`) and verify the badge and cards update within
 4 seconds with no console errors.
+
+For reports, check `reports.php` as Admin (all outlets, outlet filter, outlet
+performance table), as Staff (locked to the session outlet even if the URL
+passes another `outlet_id`), and confirm guest/Customer/Delivery callers are
+redirected. Exercise the period presets, a reversed custom range, a range over
+366 days (falls back to 30 days with a notice), and an empty period.
 
 ## Known gotchas
 

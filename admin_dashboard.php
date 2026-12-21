@@ -1149,6 +1149,10 @@ if ($res_staffs) {
                 <span class="nav-icon">&#128101;</span>
                 <span class="nav-text">Staffs</span>
             </a>
+            <a href="reports.php" class="nav-item">
+                <span class="nav-icon">&#128202;</span>
+                <span class="nav-text">Reports</span>
+            </a>
         </aside>
 
         <!-- Main Content Area -->

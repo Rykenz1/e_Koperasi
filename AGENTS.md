@@ -36,6 +36,8 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l includes/order_token_helpers.php
 /opt/lampp/bin/php -l includes/delivery_helpers.php
 /opt/lampp/bin/php -l delivery_dashboard.php
+/opt/lampp/bin/php -l reports.php
+/opt/lampp/bin/php -l includes/report_helpers.php
 
 # Serve from the repo root
 /opt/lampp/bin/php -S localhost:8000
@@ -64,6 +66,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `admin_dashboard.php` | Admin-only outlets, staff/Delivery accounts, and master inventory; POST handlers and all admin UI, including the bulk add-products repeater |
 | `outlet_dashboard.php` | Outlet-scoped inventory, stock adjustment, catalog assignment, orders/audit views, and delivery assignment/reassignment |
 | `delivery_dashboard.php` | Delivery role dashboard: assigned jobs, unassigned ready-delivery pool (claim), status transitions, and history |
+| `reports.php` | Read-only sales reports for Admin (all outlets or one, with outlet comparison in the all-outlets view) and Staff (own outlet only); period filter, KPI cards, CSS revenue chart, top products, category/payment/fulfilment splits. On-screen only, no CSV export |
 | `api/fetch_orders.php` | JSON feed of active paid orders (`Pending`/`Ready` with `payment_status = 'Success'`) plus delivery fields and outlet Delivery staff; RBAC + 401 for unauthorized callers |
 | `api/fetch_deliveries.php` | JSON feed of `{ mine, available, history, counts }` for the signed-in Delivery account's outlet; masks customer/room/items in the available pool; RBAC + 401 |
 | `index.php` | Public storefront: outlet selector, catalog filters, grouped variants, cart drawer |
@@ -78,6 +81,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines, token labels, and delivery fields |
 | `includes/order_token_helpers.php` | `allocate_order_token()` / `format_order_token()` for per-outlet daily tokens |
 | `includes/delivery_helpers.php` | Delivery fee constant/helper, status labels/badges, outlet Delivery staff lookup, and dashboard job queries |
+| `includes/report_helpers.php` | Read-only reporting helpers: period resolution (`report_resolve_range`), and sales/KPI queries (`report_summary`, `report_revenue_series`, `report_top_products`, `report_category_sales`, `report_payment_methods`, `report_fulfilment`, `report_outlet_performance`) |
 | `db/migrations/001_order_tokens.sql` | Adds `orders.order_token`, backfills existing orders, creates/seeds `order_token_counter` |
 | `db/migrations/002_delivery_system.sql` | Adds `Delivery` role, `orders.delivery_fee`, nullable `delivery.staff_delivery_id`, and drops the old UNIQUE key |
 | `db/migrations/003_username_case_sensitive.sql` | Switches `user.username` to a binary (`utf8mb4_bin`) collation so username matches are case-sensitive while email matches stay case-insensitive |
@@ -86,6 +90,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
 | `css/outlet.css` | Outlet-only overrides |
 | `css/delivery.css` | Delivery dashboard styles |
+| `css/reports.css` | Sales reports page styles (KPI cards, CSS bar chart, share bars, responsive grid) |
 | `css/auth.css` | Login/register pages |
 | `css/storefront.css` | Shared storefront header, catalog, cards, cart drawer |
 | `css/checkout.css` | Checkout and payment simulation styles |
@@ -179,6 +184,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. Outlet queue/history cards, cancel confirms, and staff flash messages show the zero-padded `order_token_label` (`Order #005`), not `order_id`; `data-order-id`, item-list IDs, hidden `order_id` inputs, and polling identity still use `order_id`.
 - `api/fetch_orders.php` includes `order_token` and `order_token_label` for each order; `js/outlet.js` includes the label in its signature and card heading/cancel confirm.
 - The outlet Stock Logs tab is server-side filtered and paginated via GET params: `log_date_from`, `log_date_to`, `log_product`, `log_type`, `log_staff`, `log_q`, `log_sort`, `log_page`. All filters are validated/ignored when invalid, scoped to the session's `outlet_id`, and use prepared statements. Page size is 30; the dropdown options are distinct values from that outlet's logs. Pagination links preserve every active filter. The report is read-only, so no CSRF token is needed. Keep the Type column as plain text (no badges).
+- `reports.php` is read-only (GET only, no CSRF needed) for `Admin` and `Staff`. Admin sees all outlets by default with an outlet filter and an outlet performance table only in the all-outlets view; Staff is locked to `$_SESSION['outlet_id']` and ignores any `outlet_id` GET param. Periods are presets (`today`, `7d`, `30d`, `month`, `year`) or validated `custom` `date_from`/`date_to` (reversed ranges are swapped; spans over 366 days fall back to the last 30 days with a notice). All figures use `orders.order_date` in the period, and "paid" means `payment.payment_status = 'Success'` (payment is 1:1 with orders). Revenue/avg order/payment/fulfilment use `payment.amount` (includes delivery fees); top products and categories use `order_item.subtotal` (item-only). The revenue chart is CSS-only bars (daily buckets up to 62 days, monthly after) with y-axis ticks/gridlines, best/active/average summary cards, and value labels above bars only when there are at most 7 buckets (hidden on phones); the page loads no chart library. Keep the page on-screen only (no CSV export) and keep `reports.php` linked from both dashboard sidebars.
 
 ## UI conventions
 
@@ -230,7 +236,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 6. Check the browser console on `index.php`, `checkout.php`, `payment.php`, `my_orders.php`, and `delivery_dashboard.php`.
 7. For outlet queue polling, check `php -l api/fetch_orders.php`, hit the endpoint as guest/customer/Delivery/staff (401 vs `{count, orders, delivery_staff}`), verify cross-outlet orders are excluded, then insert (or use) a paid order (`payment_status = 'Success'`, `order_status` `Pending`/`Ready`) and confirm the badge and cards update within 4 seconds without console errors.
 8. For delivery, create a Delivery account via Admin, then verify: available pool hides customer/room/items; claim is atomic; staff assign/reassign works only for same-outlet Delivery accounts and `Pending`/`Assigned`; `start_delivery`/`mark_delivered` enforce ownership and set `order_status = 'Completed'`; staff cancel is blocked while `Out_Of_Delivery`; `api/fetch_deliveries.php` returns 401 for guest/staff/customer; both dashboards' lists update within 4 seconds.
-9. Remove test rows and restore the database to its prior state.
+9. For reports, check `reports.php` as Admin (all outlets, outlet filter, outlet performance only in the all-outlets view), Staff (locked to own outlet even with another `outlet_id` in the URL), and guest/Customer/Delivery (redirected to login). Exercise each period preset, a reversed custom range, an over-366-day custom range (falls back to 30 days with a notice), an empty period, and cross-check KPI totals directly with SQL.
+10. Remove test rows and restore the database to its prior state.
 
 ## Known gotchas
 

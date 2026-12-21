@@ -1,0 +1,571 @@
+/* ==========================================================================
+   e-Koperasi - Reports
+   Sales & operations report page (reports.php).
+   Loaded after style.css, dashboard.css and inventory.css.
+   ========================================================================== */
+
+/* Topbar outlet pill (same look as outlet_dashboard.php / delivery_dashboard.php). */
+.outlet-pill {
+    background: rgba(255, 255, 255, 0.18);
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 500;
+}
+
+/* --- Header --------------------------------------------------------------- */
+.report-heading {
+    max-width: 960px;
+    margin-bottom: 18px;
+}
+
+.report-heading .page-title {
+    margin-bottom: 4px;
+}
+
+.report-subtitle {
+    font-size: 14px;
+    color: var(--text-muted);
+}
+
+.report-subtitle strong {
+    color: var(--text-dark);
+}
+
+/* --- Filters (reuses the stock-log filter bar classes from inventory.css) - */
+.report-filters {
+    margin-bottom: 18px;
+}
+
+.report-filter-hint {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.report-notice {
+    max-width: 960px;
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #FEF3C7;
+    border: 1px solid #FDE68A;
+    color: #92400E;
+    font-size: 13px;
+}
+
+/* --- KPI cards ------------------------------------------------------------ */
+.report-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    max-width: 960px;
+    margin-bottom: 16px;
+}
+
+.report-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 14px 16px;
+    background: var(--light-blue-bg);
+    border: 1px solid #D0E1F9;
+    border-radius: 12px;
+}
+
+.report-stat-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.report-stat-value {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--primary-blue);
+    overflow-wrap: anywhere;
+}
+
+.report-stat-note {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.report-stat-primary {
+    background: var(--primary-blue);
+    border-color: var(--primary-blue);
+}
+
+.report-stat-primary .report-stat-value {
+    color: var(--white);
+}
+
+.report-stat-primary .report-stat-label,
+.report-stat-primary .report-stat-note {
+    color: rgba(255, 255, 255, 0.82);
+}
+
+.report-stat-alert .report-stat-value {
+    color: #991B1B;
+}
+
+/* --- Panels --------------------------------------------------------------- */
+.report-panel {
+    max-width: 960px;
+    min-width: 0;
+    margin-bottom: 16px;
+    padding: 18px 20px;
+    background: var(--white);
+    border: 1px solid #D0E1F9;
+    border-radius: 14px;
+}
+
+.report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    max-width: 960px;
+    margin-bottom: 16px;
+}
+
+.report-grid .report-panel {
+    max-width: none;
+    margin-bottom: 0;
+}
+
+.report-panel-wide {
+    grid-column: 1 / -1;
+}
+
+.report-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 14px;
+}
+
+.report-panel-head h2 {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text-dark);
+}
+
+.report-panel-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.report-panel-desc {
+    max-width: 640px;
+    margin-top: 3px;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.report-empty {
+    padding: 28px 12px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text-muted);
+    background: #F8FAFC;
+    border: 1px dashed #D0E1F9;
+    border-radius: 10px;
+}
+
+.report-footnote {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.report-footnote-page {
+    max-width: 960px;
+    margin-top: 0;
+}
+
+/* --- Revenue trend chart (pure CSS bars) ---------------------------------- */
+.report-chart-highlights {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 16px;
+}
+
+.report-chart-highlight {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--light-blue-bg);
+    border: 1px solid #D0E1F9;
+    border-radius: 10px;
+}
+
+.report-chart-highlight-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.report-chart-highlight strong {
+    font-size: 14px;
+    color: var(--text-dark);
+    overflow-wrap: anywhere;
+}
+
+.report-chart-highlight-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.report-chart-scroll {
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.report-chart {
+    --chart-height: 190px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+    min-width: 100%;
+    padding-top: 22px;
+}
+
+.report-chart-axis {
+    height: var(--chart-height);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-end;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.report-chart-body {
+    min-width: 0;
+}
+
+.report-chart-area {
+    position: relative;
+    height: var(--chart-height);
+}
+
+.report-chart-grid {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+}
+
+.report-chart-grid span {
+    display: block;
+    width: 100%;
+    border-top: 1px dashed #D6E4FF;
+}
+
+.report-chart-grid span:last-child {
+    border-top: 1px solid #CBD5E1;
+}
+
+.report-chart-cols {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.report-chart-col {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 6px;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+}
+
+.report-chart-bar {
+    width: 100%;
+    max-width: 44px;
+    height: var(--bar-h, 0%);
+    min-height: 3px;
+    border-radius: 6px 6px 0 0;
+    background: linear-gradient(180deg, #5B9BF8 0%, var(--primary-blue) 100%);
+    box-shadow: inset 0 0 0 1px rgba(0, 64, 160, 0.08);
+    transition: filter 0.15s;
+}
+
+.report-chart-col:hover .report-chart-bar {
+    filter: brightness(1.1);
+}
+
+.report-chart-bar.is-zero {
+    height: 2px;
+    min-height: 2px;
+    border-radius: 2px;
+    background: #E2E8F0;
+    box-shadow: none;
+}
+
+.report-chart-value {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--bar-h, 0%) + 5px);
+    transform: translateX(-50%);
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--primary-blue);
+    white-space: nowrap;
+}
+
+.report-chart.is-dense .report-chart-value {
+    display: none;
+}
+
+.report-chart-xlabels {
+    display: flex;
+    gap: 6px;
+    padding-top: 7px;
+}
+
+.report-chart-xlabel {
+    flex: 1 1 0;
+    min-width: 6px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.report-chart.is-dense .report-chart-xlabel {
+    font-size: 10px;
+}
+
+/* --- Share lists (categories, payment methods, fulfilment) ---------------- */
+.report-share-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 0;
+    padding: 0;
+}
+
+.report-share-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+    font-size: 14px;
+}
+
+.report-share-name {
+    font-weight: 600;
+    color: var(--text-dark);
+    overflow-wrap: anywhere;
+}
+
+.report-share-meta {
+    margin-left: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+.report-share-amount {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--primary-blue);
+    white-space: nowrap;
+}
+
+.report-share-track {
+    height: 8px;
+    background: #E2E8F0;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.report-share-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #3B82F6 0%, var(--primary-blue) 100%);
+}
+
+.report-inline-note {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid #E2E8F0;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.report-inline-note strong {
+    color: var(--text-dark);
+}
+
+/* --- Tables (base styling from .log-table in inventory.css) --------------- */
+.report-table-wrap {
+    overflow-x: auto;
+    border-radius: 12px;
+}
+
+.report-table {
+    display: table;
+    max-width: none;
+    overflow: visible;
+}
+
+.report-table td {
+    vertical-align: top;
+}
+
+.report-table th.report-num,
+.report-table td.report-num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.report-grid .report-table th,
+.report-grid .report-table td {
+    padding: 9px 10px;
+    font-size: 13px;
+}
+
+.report-table tr.report-total-row td {
+    font-weight: 700;
+    background: var(--light-blue-bg);
+    color: var(--primary-blue);
+}
+
+/* Outlet comparison has 6 columns: keep headers on one line and let the
+   wrapper scroll horizontally on narrow screens instead of squashing cells. */
+.report-table-performance {
+    min-width: 560px;
+}
+
+.report-table-performance th,
+.report-table-performance td {
+    white-space: nowrap;
+}
+
+/* ==========================================================================
+   Responsive reports
+   <=900px: two-column panel grid stacks into one column.
+   <=600px: tighter spacing, smaller KPI values and chart height.
+   ========================================================================== */
+@media (max-width: 900px) {
+    .report-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .report-panel-wide {
+        grid-column: auto;
+    }
+}
+
+@media (max-width: 600px) {
+    .report-heading {
+        margin-bottom: 14px;
+    }
+
+    .report-subtitle {
+        font-size: 13px;
+    }
+
+    .report-stats {
+        gap: 10px;
+    }
+
+    .report-stat {
+        padding: 12px;
+    }
+
+    .report-stat-value {
+        font-size: 19px;
+    }
+
+    .report-panel {
+        padding: 14px;
+    }
+
+    .report-panel-desc {
+        font-size: 12px;
+    }
+
+    .report-chart-highlights {
+        grid-template-columns: 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .report-chart-highlight {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 8px;
+        padding: 9px 11px;
+    }
+
+    .report-chart-highlight-meta {
+        flex-basis: 100%;
+    }
+
+    .report-chart {
+        --chart-height: 150px;
+        padding-top: 18px;
+    }
+
+    .report-chart-axis {
+        font-size: 10px;
+    }
+
+    .report-chart-value {
+        display: none;
+    }
+
+    .report-chart-cols,
+    .report-chart-xlabels {
+        gap: 4px;
+    }
+
+    .report-filter-hint {
+        font-size: 11px;
+    }
+
+    .report-table-wrap {
+        margin: 0 -2px;
+    }
+
+    /* Let product names wrap inside the narrow panel so the revenue column fits. */
+    .report-grid .report-table th,
+    .report-grid .report-table td {
+        padding: 8px;
+        font-size: 12px;
+    }
+
+    .report-grid .report-table-products th:nth-child(2),
+    .report-grid .report-table-products td:nth-child(2) {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}

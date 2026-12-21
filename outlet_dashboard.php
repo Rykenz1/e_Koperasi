@@ -903,6 +903,10 @@ if ($active_tab === 'logs') {
                 <span class="nav-icon">&#128221;</span>
                 <span class="nav-text">Stock Logs</span>
             </a>
+            <a href="reports.php" class="nav-item">
+                <span class="nav-icon">&#128202;</span>
+                <span class="nav-text">Reports</span>
+            </a>
         </aside>
 
         <main class="main-content">
