@@ -129,6 +129,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 ## Current behavior that must be preserved
 
 - Admin manages the master catalog, groups, variants, outlets, and staff/Delivery accounts. Delivery accounts require an outlet and appear in the Staffs tab.
+- Admin can edit staff/Delivery/Admin accounts from the Staffs tab (`edit_staff`, `#editStaffModal`, `openEditStaffModal` in `js/admin.js`): fullname, username, email, phone, role, outlet, and an optional new password (blank keeps the current hash). Changing to Admin clears `outlet_id`; Staff/Delivery require one. Duplicate username (case-sensitive) or email (case-insensitive) is rejected. An admin's own row keeps no 3-dot menu and the server rejects self-edits (use `profile.php`). A Delivery account with `Assigned`/`Out_Of_Delivery` jobs cannot be re-roled or moved to another outlet until those jobs are reassigned or completed.
 - The Inventories "+" button opens a bulk add form. Each row has a trash button,
   a compact image dropzone between the trash and product name, product name,
   searchable Category/Group comboboxes (each with a

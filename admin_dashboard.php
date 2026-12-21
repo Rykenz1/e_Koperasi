@@ -207,6 +207,98 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $active_tab = 'staffs';
     }
 
+    // --- EDIT STAFF ---
+    elseif ($action === 'edit_staff') {
+        $uid       = intval($_POST['user_id'] ?? 0);
+        $fullname  = trim($_POST['fullname'] ?? '');
+        $username  = trim($_POST['username'] ?? '');
+        $email     = trim($_POST['email'] ?? '');
+        $phone     = trim($_POST['phone_number'] ?? '');
+        $password  = $_POST['password'] ?? '';
+        $allowed_roles = ['Admin', 'Staff', 'Delivery'];
+        $role      = in_array($_POST['role'] ?? '', $allowed_roles, true) ? $_POST['role'] : 'Staff';
+        $outlet_id = (in_array($role, ['Staff', 'Delivery'], true) && !empty($_POST['outlet_id']))
+            ? intval($_POST['outlet_id'])
+            : null;
+
+        $lookup = $conn->prepare("SELECT user_id, role, outlet_id FROM user WHERE user_id = ? AND role IN ('Staff', 'Delivery', 'Admin')");
+        $lookup->bind_param("i", $uid);
+        $lookup->execute();
+        $existing = $lookup->get_result()->fetch_assoc();
+        $lookup->close();
+
+        if (!$existing) {
+            $message  = "That staff account could not be found.";
+            $msg_type = "error";
+        } elseif ($uid === intval($_SESSION['user_id'])) {
+            $message  = "Use the Profile page to update your own account.";
+            $msg_type = "error";
+        } elseif ($fullname === '' || $username === '' || $email === '') {
+            $message  = "Full name, username and email are required.";
+            $msg_type = "error";
+        } elseif (in_array($role, ['Staff', 'Delivery'], true) && !$outlet_id) {
+            $message  = "Choose an outlet for a $role account.";
+            $msg_type = "error";
+        } elseif ($password !== '' && strlen($password) < 6) {
+            $message  = "The new password must be at least 6 characters.";
+            $msg_type = "error";
+        } else {
+            // `username` is utf8mb4_bin (case-sensitive) and `email` is
+            // case-insensitive, matching the unique indexes on the table.
+            $dup = $conn->prepare("SELECT user_id FROM user WHERE user_id <> ? AND (username = ? OR email = ?) LIMIT 1");
+            $dup->bind_param("iss", $uid, $username, $email);
+            $dup->execute();
+            $duplicate = $dup->get_result()->fetch_assoc();
+            $dup->close();
+
+            // A courier who is mid-delivery cannot be re-roled or moved to
+            // another outlet without orphaning their assigned jobs.
+            $has_active_delivery = false;
+            if ($existing['role'] === 'Delivery'
+                && ($role !== 'Delivery' || intval($existing['outlet_id']) !== intval($outlet_id))) {
+                $chk = $conn->prepare("SELECT COUNT(*) AS total FROM delivery WHERE staff_delivery_id = ? AND delivery_status IN ('Assigned', 'Out_Of_Delivery')");
+                $chk->bind_param("i", $uid);
+                $chk->execute();
+                $has_active_delivery = intval($chk->get_result()->fetch_assoc()['total'] ?? 0) > 0;
+                $chk->close();
+            }
+
+            if ($duplicate) {
+                $message  = "Username or email is already in use by another account.";
+                $msg_type = "error";
+            } elseif ($has_active_delivery) {
+                $message  = "This courier still has active deliveries. Reassign or complete them before changing the role or outlet.";
+                $msg_type = "error";
+            } else {
+                try {
+                    if ($password !== '') {
+                        $hashed = password_hash($password, PASSWORD_DEFAULT);
+                        $stmt = $conn->prepare("UPDATE user SET outlet_id = ?, username = ?, fullname = ?, email = ?, phone_number = ?, role = ?, password = ? WHERE user_id = ?");
+                        $stmt->bind_param("issssssi", $outlet_id, $username, $fullname, $email, $phone, $role, $hashed, $uid);
+                    } else {
+                        $stmt = $conn->prepare("UPDATE user SET outlet_id = ?, username = ?, fullname = ?, email = ?, phone_number = ?, role = ? WHERE user_id = ?");
+                        $stmt->bind_param("isssssi", $outlet_id, $username, $fullname, $email, $phone, $role, $uid);
+                    }
+                    if ($stmt->execute()) {
+                        $message  = "Staff account '$username' updated.";
+                        $msg_type = "success";
+                    } else {
+                        $message  = "Failed to update the account.";
+                        $msg_type = "error";
+                    }
+                    $stmt->close();
+                } catch (mysqli_sql_exception $e) {
+                    error_log('Admin edit staff error: ' . $e->getMessage());
+                    $message  = $e->getCode() === 1062
+                        ? "Username or email is already in use by another account."
+                        : "Failed to update the account.";
+                    $msg_type = "error";
+                }
+            }
+        }
+        $active_tab = 'staffs';
+    }
+
     // --- DELETE STAFF ---
     elseif ($action === 'delete_staff') {
         $uid = intval($_POST['user_id']);
@@ -1359,6 +1451,10 @@ if ($res_staffs) {
                                         <span class="dot"></span>
                                     </button>
                                     <div class="dropdown-menu" id="menu-staff-<?php echo $staff['user_id']; ?>">
+                                        <button type="button" class="dropdown-item"
+                                            onclick='openEditStaffModal(<?php echo htmlspecialchars(json_encode($staff, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>)'>
+                                            Edit Staff
+                                        </button>
                                         <form method="POST" onsubmit="return confirm('Remove staff account <?php echo htmlspecialchars($staff['username']); ?>?');">
                                             <?php echo csrf_field(); ?>
                                             <input type="hidden" name="action" value="delete_staff">
@@ -1752,7 +1848,64 @@ if ($res_staffs) {
         </div>
     </div>
 
-    <!-- MODAL 8: LOGOUT CONFIRMATION -->
+    <!-- MODAL 8: EDIT STAFF -->
+    <div class="modal-overlay" id="editStaffModal">
+        <div class="modal-box">
+            <div class="modal-header">
+                <h2>Edit Staff</h2>
+                <button class="close-modal" onclick="closeModal('editStaffModal')">&times;</button>
+            </div>
+            <form method="POST">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="edit_staff">
+                <input type="hidden" name="user_id" id="edit_staff_user_id">
+                <div class="form-group">
+                    <label>Full Name *</label>
+                    <input type="text" name="fullname" id="edit_staff_fullname" required>
+                </div>
+                <div class="form-group">
+                    <label>Username *</label>
+                    <input type="text" name="username" id="edit_staff_username" required>
+                </div>
+                <div class="form-group">
+                    <label>Email *</label>
+                    <input type="email" name="email" id="edit_staff_email" required>
+                </div>
+                <div class="form-group">
+                    <label>Phone Number *</label>
+                    <input type="text" name="phone_number" id="edit_staff_phone" required>
+                </div>
+                <div class="form-group">
+                    <label>New Password</label>
+                    <input type="password" name="password" id="edit_staff_password"
+                           minlength="6" autocomplete="new-password"
+                           placeholder="Leave blank to keep current password">
+                    <small class="form-hint">Fill this in to reset the password. Minimum 6 characters.</small>
+                </div>
+                <div class="form-group">
+                    <label>Role *</label>
+                    <select name="role" id="edit_staff_role_select" onchange="toggleEditStaffOutlet()">
+                        <option value="Staff">Staff (Assigned to Outlet)</option>
+                        <option value="Delivery">Delivery Staff (Assigned to Outlet)</option>
+                        <option value="Admin">Superadmin (All Outlets)</option>
+                    </select>
+                </div>
+                <div class="form-group" id="edit_staff_outlet_group">
+                    <label>Assign to Outlet *</label>
+                    <select name="outlet_id" id="edit_staff_outlet_select" required>
+                        <?php foreach ($outlets as $o): ?>
+                            <option value="<?php echo $o['outlet_id']; ?>">
+                                <?php echo htmlspecialchars($o['outlet_name']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <button type="submit" class="btn-submit">Save Changes</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 9: LOGOUT CONFIRMATION -->
     <div class="modal-overlay" id="logoutModal">
         <div class="modal-box logout-modal-box">
             <p>Confirm logout?</p>

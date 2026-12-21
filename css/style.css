@@ -203,6 +203,22 @@ body {
     max-width: 440px;
     padding: 26px;
     box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* The header stays pinned; only the body scrolls so the scrollbar never
+   paints over the rounded corners. */
+.modal-box > .modal-header {
+    flex-shrink: 0;
+}
+
+.modal-box:not(.modal-box-bulk) > :not(.modal-header) {
+    overflow-y: auto;
+    min-height: 0;
 }
 
 .modal-header {

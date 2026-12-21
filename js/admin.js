@@ -36,16 +36,43 @@ function parseTo24Hour(timeStr) {
     return String(hours).padStart(2, '0') + ':' + minutes;
 }
 
-// Hide Outlet Dropdown if 'Superadmin' role is selected
-function toggleOutletDropdown() {
-    const role = document.getElementById('staff_role_select').value;
-    const outletGroup = document.getElementById('outlet_assign_group');
-    const outletSelect = document.getElementById('staff_outlet_select');
+// Show the outlet picker only for roles that are bound to one branch.
+function toggleStaffOutletGroup(roleSelectId, groupId, selectId) {
+    const roleSelect = document.getElementById(roleSelectId);
+    const outletGroup = document.getElementById(groupId);
+    const outletSelect = document.getElementById(selectId);
+    if (!roleSelect || !outletGroup) return;
+    const role = roleSelect.value;
     const needsOutlet = (role === 'Staff' || role === 'Delivery');
     outletGroup.style.display = needsOutlet ? 'block' : 'none';
     if (outletSelect) {
         outletSelect.required = needsOutlet;
     }
+}
+
+// Hide Outlet Dropdown if 'Superadmin' role is selected (Add Staff modal)
+function toggleOutletDropdown() {
+    toggleStaffOutletGroup('staff_role_select', 'outlet_assign_group', 'staff_outlet_select');
+}
+
+// Same toggle for the Edit Staff modal
+function toggleEditStaffOutlet() {
+    toggleStaffOutletGroup('edit_staff_role_select', 'edit_staff_outlet_group', 'edit_staff_outlet_select');
+}
+
+// Pre-fill Edit Staff Modal
+function openEditStaffModal(staff) {
+    document.getElementById('edit_staff_user_id').value = staff.user_id;
+    document.getElementById('edit_staff_fullname').value = staff.fullname || '';
+    document.getElementById('edit_staff_username').value = staff.username || '';
+    document.getElementById('edit_staff_email').value = staff.email || '';
+    document.getElementById('edit_staff_phone').value = staff.phone_number || '';
+    document.getElementById('edit_staff_password').value = '';
+    document.getElementById('edit_staff_role_select').value = staff.role || 'Staff';
+    document.getElementById('edit_staff_outlet_select').value = staff.outlet_id || '';
+
+    toggleEditStaffOutlet();
+    openModal('editStaffModal');
 }
 
 // --- BULK ADD PRODUCTS -----------------------------------------------------
