@@ -41,7 +41,7 @@ function load_payment_order($conn, int $order_id, int $user_id): ?array
 {
     $stmt = $conn->prepare("
         SELECT o.order_id, o.user_id, o.outlet_id, o.order_date,
-               o.fulfilment_method, o.order_status, o.total_amount, o.delivery_fee,
+               o.fulfilment_method, o.pickup_datetime, o.order_status, o.total_amount, o.delivery_fee,
                ou.outlet_name, ou.location,
                p.payment_id, p.amount, p.payment_method, p.payment_status,
                p.payment_date, p.transaction_reference
@@ -298,6 +298,12 @@ $storefront_config = [
                 <span>Reference</span>
                 <strong><?php echo htmlspecialchars($order['transaction_reference'] ?: 'Not recorded'); ?></strong>
             </div>
+            <?php if ($order['fulfilment_method'] === 'Pickup' && !empty($order['pickup_datetime'])): ?>
+                <div class="payment-summary-item">
+                    <span>Pickup at</span>
+                    <strong><?php echo htmlspecialchars(storefront_pickup_label($order['pickup_datetime'])); ?></strong>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="payment-order-items">

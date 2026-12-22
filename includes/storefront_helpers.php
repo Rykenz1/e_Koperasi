@@ -170,6 +170,23 @@ function storefront_payment_method_label(?string $method): string
 }
 
 /**
+ * Human label for the optional scheduled pickup datetime (Pickup orders only).
+ */
+function storefront_pickup_label(?string $datetime): string
+{
+    if ($datetime === null || trim($datetime) === '') {
+        return '';
+    }
+
+    $timestamp = strtotime($datetime);
+    if ($timestamp === false) {
+        return '';
+    }
+
+    return date('D, d M Y, g:i A', $timestamp);
+}
+
+/**
  * Load the active branch catalog and group variants by product_group.
  *
  * @return array{grouped: array, standalone: array, categories: array, items: int}

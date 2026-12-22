@@ -52,6 +52,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/001_order_tokens.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/002_delivery_system.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/003_username_case_sensitive.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/004_pickup_schedule.sql
 ```
 
 `includes/db_connect.php` supports `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME`,
@@ -70,7 +71,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `api/fetch_orders.php` | JSON feed of active paid orders (`Pending`/`Ready` with `payment_status = 'Success'`) plus delivery fields and outlet Delivery staff; RBAC + 401 for unauthorized callers |
 | `api/fetch_deliveries.php` | JSON feed of `{ mine, available, history, counts }` for the signed-in Delivery account's outlet; masks customer/room/items in the available pool; RBAC + 401 |
 | `index.php` | Public storefront: outlet selector, catalog filters, grouped variants, cart drawer |
-| `checkout.php` | Pickup or delivery checkout; CSRF, address validation, delivery fee, stock locking, order/payment/delivery creation |
+| `checkout.php` | Pickup or delivery checkout; CSRF, address validation, optional pickup date/time, delivery fee, stock locking, order/payment/delivery creation |
 | `payment.php` | Simulated payment success/failure/retry and cancel with stock restoration and delivery-row cleanup |
 | `my_orders.php` | Customer order history with delivery fee/address/status; clears the cart after a paid order |
 | `profile.php` | Account/profile settings for all roles: details, email, password |
@@ -85,6 +86,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `db/migrations/001_order_tokens.sql` | Adds `orders.order_token`, backfills existing orders, creates/seeds `order_token_counter` |
 | `db/migrations/002_delivery_system.sql` | Adds `Delivery` role, `orders.delivery_fee`, nullable `delivery.staff_delivery_id`, and drops the old UNIQUE key |
 | `db/migrations/003_username_case_sensitive.sql` | Switches `user.username` to a binary (`utf8mb4_bin`) collation so username matches are case-sensitive while email matches stay case-insensitive |
+| `db/migrations/004_pickup_schedule.sql` | Adds nullable `orders.pickup_datetime` for optional scheduled pickup on Pickup orders |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
@@ -124,6 +126,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - Checkout supports `Pickup` and `Delivery`. Delivery adds `delivery_fee` (RM 1.50 via `DELIVERY_FEE`/`delivery_fee_for_method()`) to `orders.total_amount` and `payment.amount`, requires `hostel_block` and `room_number`, and inserts a `delivery` row (`Pending`, `staff_delivery_id = NULL`) inside the checkout transaction. Item subtotals stay item-only.
 - Checkout writes are transactional: lock `outlet_inventory` with `FOR UPDATE`, re-read prices from `product`, allocate the next `orders.order_token` from `order_token_counter` for that outlet/day, insert the order/items (and delivery row), decrement stock, and log `Stock_Out` with a branch Staff (or Admin) actor.
 - Order tokens are per outlet per calendar day, stored as `orders.order_token` (1–999) and displayed zero-padded (`001`–`999`). Different outlets may share the same token; `order_id` stays the internal key for actions, redirects, and audit remarks. `allocate_order_token()` must stay inside the checkout transaction (`order_token_counter` is locked until commit/rollback); never compute `MAX(order_token)+1` in application code. The counter caps each outlet at 999 tokens per day and rejects further checkout for that day.
+- `orders.pickup_datetime` (`DATETIME NULL`) holds the optional scheduled pickup for Pickup orders; it stays `NULL` for Delivery and for Pickup orders left blank. Checkout validates it against `SELECT NOW()` from the DB (same clock as `orders.order_date`): date + time are both-or-neither, strict `Y-m-d` / `H:i`, between today and today + 7 days, and not already passed. `storefront_pickup_label()` in `includes/storefront_helpers.php` formats it for the payment summary, My Orders, outlet queue/history cards, and `api/fetch_orders.php` (`pickup_label`). Delivery checkout is unchanged.
 - `orders.order_status` and `payment.payment_status` are independent. A successful simulated payment sets payment `Success` but leaves the order `Pending`; staff move pickup orders `Ready` → `Completed`, while Delivery orders are completed by the Delivery account.
 - `Delivery` is a dedicated `user.role` value and requires `user.outlet_id`; Delivery accounts are outlet-bound (only their outlet's jobs/claims are visible). `delivery.staff_delivery_id` is nullable (unassigned) and non-unique; `delivery.order_id` is `UNIQUE` (one delivery row per order).
 - Delivery lifecycle: paid order `Pending` → outlet staff mark `Ready`; staff assign/reassign a same-outlet Delivery account while delivery is `Pending`/`Assigned` (`assign_delivery`), or a Delivery account atomically claims an unassigned `Ready` paid job (`claim_delivery`, conditional UPDATE so only one wins); courier moves `Assigned` → `Out_Of_Delivery` (`start_delivery`) → `Delivered` (`mark_delivered`, sets `date_of_delivery = NOW()` and `orders.order_status = 'Completed'` in the same transaction). Ownership/outlet/status checks must stay inside transactions with `FOR UPDATE` locks.
@@ -240,6 +243,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
    - add/increase/decrease/remove with stock limits
    - guest checkout redirect-back and login redirect whitelist
    - pickup checkout, delivery checkout (fee + address validation), simulated success, simulated failure/retry, and cancel
+   - pickup date/time: both blank, valid future slot, one field only (client + server error), past time, more than 7 days ahead, and switching to Delivery (fields hidden, disabled, cleared); confirm `orders.pickup_datetime` and the display on payment.php, my_orders.php, and outlet queue/history (PHP + polled cards)
    - stock restoration + `Stock_In` audit rows after cancel, delivery-row cleanup, cart clearing after success
    - Admin/Staff/Delivery storefront header and dashboard bounce
 6. Check the browser console on `index.php`, `checkout.php`, `payment.php`, `my_orders.php`, and `delivery_dashboard.php`.

@@ -31,7 +31,7 @@ $cancelled_id  = isset($_GET['order_id']) ? intval($_GET['order_id']) : 0;
 
 $orders = [];
 $stmt = $conn->prepare("
-    SELECT o.order_id, o.order_date, o.fulfilment_method, o.order_status, o.total_amount, o.delivery_fee,
+    SELECT o.order_id, o.order_date, o.fulfilment_method, o.pickup_datetime, o.order_status, o.total_amount, o.delivery_fee,
            ou.outlet_id, ou.outlet_name, ou.location,
            p.payment_method, p.payment_status, p.payment_date, p.transaction_reference,
            d.hostel_block, d.room_number, d.delivery_status, d.date_of_delivery,
@@ -62,6 +62,7 @@ while ($row = $result->fetch_assoc()) {
             'order_id'              => $order_id,
             'order_date'            => $row['order_date'],
             'fulfilment_method'     => $row['fulfilment_method'],
+            'pickup_datetime'       => $row['pickup_datetime'] ?? null,
             'order_status'          => $row['order_status'],
             'total_amount'          => (float)$row['total_amount'],
             'delivery_fee'          => (float)($row['delivery_fee'] ?? 0),
@@ -157,7 +158,7 @@ $orders_page = [
         <div class="alert alert-success">
             Payment successful. Order #<?php echo intval($placed_order['order_id']); ?> is pending
             <?php echo $placed_order['fulfilment_method'] === 'Delivery' ? 'preparation for delivery' : 'pickup'; ?>
-            at <?php echo htmlspecialchars($placed_order['outlet_name']); ?>.
+            at <?php echo htmlspecialchars($placed_order['outlet_name']); ?><?php echo $placed_order['fulfilment_method'] === 'Pickup' && !empty($placed_order['pickup_datetime']) ? ' for ' . htmlspecialchars(storefront_pickup_label($placed_order['pickup_datetime'])) : ''; ?>.
         </div>
     <?php endif; ?>
 
@@ -211,6 +212,9 @@ $orders_page = [
 
                     <div class="order-meta">
                         <span>Method: <strong><?php echo htmlspecialchars($order['fulfilment_method']); ?></strong></span>
+                        <?php if ($order['fulfilment_method'] === 'Pickup' && !empty($order['pickup_datetime'])): ?>
+                            <span>Pickup: <strong><?php echo htmlspecialchars(storefront_pickup_label($order['pickup_datetime'])); ?></strong></span>
+                        <?php endif; ?>
                         <span>Total: <strong><?php echo storefront_money($order['total_amount']); ?></strong></span>
                         <?php if ($order['delivery_fee'] > 0): ?>
                             <span>Delivery fee: <strong><?php echo storefront_money($order['delivery_fee']); ?></strong></span>

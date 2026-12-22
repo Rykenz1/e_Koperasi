@@ -1162,6 +1162,11 @@ if ($active_tab === 'logs') {
                                             &bull; Courier: <strong><?php echo !empty($ord['delivery_staff_name']) ? htmlspecialchars($ord['delivery_staff_name']) : 'Not assigned'; ?></strong>
                                         </p>
                                     <?php endif; ?>
+                                    <?php if ($ord['fulfilment_method'] === 'Pickup' && !empty($ord['pickup_datetime'])): ?>
+                                        <p class="order-delivery-line">
+                                            Pickup: <strong><?php echo htmlspecialchars(storefront_pickup_label($ord['pickup_datetime'])); ?></strong>
+                                        </p>
+                                    <?php endif; ?>
                                     <ul class="order-items" id="order-items-<?php echo $ord['order_id']; ?>">
                                         <?php if (empty($ord['items'])): ?>
                                             <li class="order-items-empty">No item details available.</li>
@@ -1276,6 +1281,11 @@ if ($active_tab === 'logs') {
                                             <?php if (!empty($ord['date_of_delivery'])): ?>
                                                 &bull; Delivered: <?php echo htmlspecialchars($ord['date_of_delivery']); ?>
                                             <?php endif; ?>
+                                        </p>
+                                    <?php endif; ?>
+                                    <?php if ($ord['fulfilment_method'] === 'Pickup' && !empty($ord['pickup_datetime'])): ?>
+                                        <p class="order-delivery-line">
+                                            Pickup: <strong><?php echo htmlspecialchars(storefront_pickup_label($ord['pickup_datetime'])); ?></strong>
                                         </p>
                                     <?php endif; ?>
                                     <ul class="order-items">

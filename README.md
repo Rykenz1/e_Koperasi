@@ -92,6 +92,8 @@ sudo /opt/lampp/lampp start
   < db/migrations/002_delivery_system.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/003_username_case_sensitive.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/004_pickup_schedule.sql
 
 # Serve the app from the repository root
 /opt/lampp/bin/php -S localhost:8000
@@ -219,7 +221,10 @@ Admin inventory URLs:
 - Checkout supports pickup or delivery. Delivery adds a RM 1.50 fee
   (`orders.delivery_fee` included in `orders.total_amount` and `payment.amount`)
   and requires `hostel_block` and `room_number`, stored on a `delivery` row
-  created inside the same transaction. The server re-reads prices, locks stock
+  created inside the same transaction. Pickup orders can optionally set a
+  pickup date and time (`orders.pickup_datetime`, `NULL` for delivery and for
+  pickup orders left blank); when given, both are required and must fall
+  between the current time and 7 days ahead. The server re-reads prices, locks stock
   with `FOR UPDATE`, allocates the next per-outlet daily order token
   (`001`–`999`) via `order_token_counter`, writes `order_item` plus `Stock_Out`
   audit rows, and creates a `payment` row with status `Pending`. The token is

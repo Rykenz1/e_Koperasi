@@ -49,6 +49,17 @@ if (!in_array($selected_fulfilment, ['Pickup', 'Delivery'], true)) {
 }
 $hostel_block = trim((string)($_POST['hostel_block'] ?? ''));
 $room_number  = trim((string)($_POST['room_number'] ?? ''));
+$pickup_date  = trim((string)($_POST['pickup_date'] ?? ''));
+$pickup_time  = trim((string)($_POST['pickup_time'] ?? ''));
+
+// Optional pickup schedule. Validate against the database clock so the window
+// matches orders.order_date (PHP and MariaDB may use different timezones).
+$db_now_result = $conn->query("SELECT NOW() AS db_now");
+$db_now_row    = $db_now_result ? $db_now_result->fetch_assoc() : null;
+$db_now        = $db_now_row['db_now'] ?? date('Y-m-d H:i:s');
+$pickup_today  = substr($db_now, 0, 10);
+$pickup_last   = date('Y-m-d', strtotime($pickup_today . ' +7 days'));
+$pickup_datetime = null;
 
 $customer = [
     'fullname'     => $_SESSION['fullname'] ?? $_SESSION['username'] ?? 'Customer',
@@ -82,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($fulfilment_method === 'Delivery') {
+        $pickup_datetime = null;
         if ($hostel_block === '' || $room_number === '') {
             $errors[] = 'Hostel block and room number are required for delivery.';
         } elseif (strlen($hostel_block) > 100 || strlen($room_number) > 10) {
@@ -90,6 +102,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $hostel_block = '';
         $room_number  = '';
+
+        // Pickup schedule is optional, but when given both date and time are
+        // required and must fall between now and 7 days from now.
+        if ($pickup_date === '' && $pickup_time === '') {
+            $pickup_datetime = null;
+        } elseif ($pickup_date === '' || $pickup_time === '') {
+            $errors[] = 'Please provide both a pickup date and a pickup time.';
+        } else {
+            $date_obj = DateTimeImmutable::createFromFormat('!Y-m-d', $pickup_date);
+            $date_ok  = $date_obj && $date_obj->format('Y-m-d') === $pickup_date;
+            $time_obj = DateTimeImmutable::createFromFormat('!H:i', $pickup_time)
+                ?: DateTimeImmutable::createFromFormat('!H:i:s', $pickup_time);
+            $time_ok  = $time_obj
+                && ($pickup_time === $time_obj->format('H:i') || $pickup_time === $time_obj->format('H:i:s'));
+
+            if (!$date_ok || !$time_ok) {
+                $errors[] = 'Please enter a valid pickup date and time.';
+            } else {
+                $pickup_datetime = $pickup_date . ' ' . $time_obj->format('H:i') . ':00';
+                if ($pickup_date < $pickup_today || $pickup_date > $pickup_last) {
+                    $errors[] = 'Pickup must be scheduled between today and 7 days from now.';
+                    $pickup_datetime = null;
+                } elseif ($pickup_datetime < $db_now) {
+                    $errors[] = 'That pickup time has already passed. Choose a later time.';
+                    $pickup_datetime = null;
+                }
+            }
+        }
     }
 
     if (!in_array($selected_payment, ['FPX', 'E_WALLET', 'CARD'], true)) {
@@ -195,10 +235,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $order_token = allocate_order_token($conn, $outlet_id, substr($order_now, 0, 10));
 
             $order_stmt = $conn->prepare(
-                "INSERT INTO orders (user_id, outlet_id, order_token, order_date, fulfilment_method, order_status, total_amount, delivery_fee)
-                 VALUES (?, ?, ?, ?, ?, 'Pending', ?, ?)"
+                "INSERT INTO orders (user_id, outlet_id, order_token, order_date, fulfilment_method, pickup_datetime, order_status, total_amount, delivery_fee)
+                 VALUES (?, ?, ?, ?, ?, ?, 'Pending', ?, ?)"
             );
-            $order_stmt->bind_param('iiissdd', $user_id, $outlet_id, $order_token, $order_now, $fulfilment_method, $total, $delivery_fee);
+            $order_stmt->bind_param('iiisssdd', $user_id, $outlet_id, $order_token, $order_now, $fulfilment_method, $pickup_datetime, $total, $delivery_fee);
             $order_stmt->execute();
             $order_id = intval($conn->insert_id);
             $order_stmt->close();
@@ -365,6 +405,26 @@ $storefront_config = [
                                 <span class="option-desc">Sent to your hostel for <?php echo storefront_money(DELIVERY_FEE); ?>.</span>
                             </span>
                         </label>
+                    </div>
+
+                    <div class="pickup-fields" id="pickupFields" <?php echo $selected_fulfilment === 'Pickup' ? '' : 'hidden'; ?>>
+                        <div class="form-group">
+                            <label for="pickupDate">Pickup date</label>
+                            <input type="date" id="pickupDate" name="pickup_date"
+                                   value="<?php echo htmlspecialchars($pickup_date, ENT_QUOTES, 'UTF-8'); ?>"
+                                   min="<?php echo htmlspecialchars($pickup_today, ENT_QUOTES, 'UTF-8'); ?>"
+                                   max="<?php echo htmlspecialchars($pickup_last, ENT_QUOTES, 'UTF-8'); ?>"
+                                   <?php echo $selected_fulfilment === 'Pickup' ? '' : 'disabled'; ?>>
+                        </div>
+                        <div class="form-group">
+                            <label for="pickupTime">Pickup time</label>
+                            <input type="time" id="pickupTime" name="pickup_time" step="900"
+                                   value="<?php echo htmlspecialchars($pickup_time, ENT_QUOTES, 'UTF-8'); ?>"
+                                   <?php echo $selected_fulfilment === 'Pickup' ? '' : 'disabled'; ?>>
+                        </div>
+                        <p class="form-hint pickup-hint">
+                            Optional. Leave both blank to collect any time during opening hours<?php echo !empty($selected_outlet['operating_hours']) ? ' (' . htmlspecialchars($selected_outlet['operating_hours'], ENT_QUOTES, 'UTF-8') . ')' : ''; ?>.
+                        </p>
                     </div>
 
                     <div class="delivery-fields" id="deliveryFields" <?php echo $selected_fulfilment === 'Delivery' ? '' : 'hidden'; ?>>

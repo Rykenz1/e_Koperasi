@@ -41,7 +41,7 @@ function order_queue_delivery_fields(array $row): array
 function fetch_outlet_order_queue($conn, int $outlet_id): array
 {
     $stmt = $conn->prepare("
-        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.order_status,
+        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.pickup_datetime, o.order_status,
                o.total_amount, o.delivery_fee,
                u.fullname AS customer_name, u.phone_number AS customer_phone,
                d.delivery_id, d.hostel_block, d.room_number,
@@ -83,6 +83,7 @@ function fetch_outlet_order_queue($conn, int $outlet_id): array
                 'order_token_label' => format_order_token($row['order_token']),
                 'order_date'        => $row['order_date'],
                 'fulfilment_method' => $row['fulfilment_method'],
+                'pickup_datetime'   => $row['pickup_datetime'] ?? null,
                 'order_status'      => $row['order_status'],
                 'total_amount'      => (float)$row['total_amount'],
                 'customer_name'     => $row['customer_name'],
@@ -111,7 +112,7 @@ function fetch_outlet_order_queue($conn, int $outlet_id): array
 function fetch_outlet_order_history($conn, int $outlet_id): array
 {
     $stmt = $conn->prepare("
-        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.order_status,
+        SELECT o.order_id, o.outlet_id, o.order_token, o.order_date, o.fulfilment_method, o.pickup_datetime, o.order_status,
                o.total_amount, o.delivery_fee,
                u.fullname AS customer_name, u.phone_number AS customer_phone,
                p.payment_method, p.payment_status,
@@ -152,6 +153,7 @@ function fetch_outlet_order_history($conn, int $outlet_id): array
                 'order_token_label' => format_order_token($row['order_token']),
                 'order_date'        => $row['order_date'],
                 'fulfilment_method' => $row['fulfilment_method'],
+                'pickup_datetime'   => $row['pickup_datetime'] ?? null,
                 'order_status'      => $row['order_status'],
                 'total_amount'      => (float)$row['total_amount'],
                 'customer_name'     => $row['customer_name'],

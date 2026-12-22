@@ -446,6 +446,7 @@ function filterInventory() {
             order.order_status,
             order.order_date,
             order.fulfilment_method,
+            order.pickup_datetime,
             order.total_amount,
             order.customer_name,
             order.customer_phone,
@@ -603,6 +604,16 @@ function filterInventory() {
             courier.textContent = order.delivery_staff_name || 'Not assigned';
             deliveryLine.append(courier);
             nodes.push(deliveryLine);
+        }
+
+        if (!isDelivery && order.pickup_label) {
+            const pickupLine = document.createElement('p');
+            pickupLine.className = 'order-delivery-line';
+            pickupLine.append('Pickup: ');
+            const when = document.createElement('strong');
+            when.textContent = order.pickup_label;
+            pickupLine.appendChild(when);
+            nodes.push(pickupLine);
         }
 
         const items = Array.isArray(order.items) ? order.items : [];

@@ -27,6 +27,9 @@
     const deliveryFields = document.getElementById('deliveryFields');
     const hostelInput = document.getElementById('hostelBlock');
     const roomInput = document.getElementById('roomNumber');
+    const pickupFields = document.getElementById('pickupFields');
+    const pickupDateInput = document.getElementById('pickupDate');
+    const pickupTimeInput = document.getElementById('pickupTime');
     const fulfilmentInputs = Array.from(document.querySelectorAll('input[name="fulfilment_method"]'));
     const deliveryFee = Number(config.deliveryFee) || 0;
 
@@ -47,6 +50,21 @@
         if (roomInput) {
             roomInput.disabled = !delivery;
             roomInput.required = delivery;
+        }
+        if (pickupFields) {
+            pickupFields.hidden = delivery;
+        }
+        if (pickupDateInput) {
+            pickupDateInput.disabled = delivery;
+            if (delivery) {
+                pickupDateInput.value = '';
+            }
+        }
+        if (pickupTimeInput) {
+            pickupTimeInput.disabled = delivery;
+            if (delivery) {
+                pickupTimeInput.value = '';
+            }
         }
         if (feeEl) {
             feeEl.textContent = cartApi.formatMoney(deliveryFee);
@@ -179,6 +197,14 @@
         if (!Array.isArray(payload) || payload.length === 0) {
             event.preventDefault();
             setNotice('Your cart is empty or no longer valid for this outlet.');
+            return;
+        }
+
+        const pickupDate = pickupDateInput ? pickupDateInput.value.trim() : '';
+        const pickupTime = pickupTimeInput ? pickupTimeInput.value.trim() : '';
+        if (!isDelivery() && ((pickupDate && !pickupTime) || (!pickupDate && pickupTime))) {
+            event.preventDefault();
+            setNotice('Please provide both a pickup date and a pickup time, or leave both blank.');
             return;
         }
 

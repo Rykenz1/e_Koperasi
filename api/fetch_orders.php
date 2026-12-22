@@ -38,6 +38,8 @@ foreach ($orders as $order) {
         'order_token_label'     => $order['order_token_label'],
         'order_date'            => $order['order_date'],
         'fulfilment_method'     => $order['fulfilment_method'],
+        'pickup_datetime'       => $order['pickup_datetime'] ?? null,
+        'pickup_label'          => storefront_pickup_label($order['pickup_datetime'] ?? null),
         'order_status'          => $order['order_status'],
         'total_amount'          => number_format($order['total_amount'], 2, '.', ''),
         'delivery_fee'          => number_format($order['delivery_fee'], 2, '.', ''),

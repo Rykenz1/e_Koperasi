@@ -110,6 +110,7 @@
     line-height: 1.4;
 }
 
+.pickup-fields,
 .delivery-fields {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -119,8 +120,14 @@
     border-top: 1px solid #E2E8F0;
 }
 
+.pickup-fields[hidden],
 .delivery-fields[hidden] {
     display: none;
+}
+
+.pickup-hint {
+    grid-column: 1 / -1;
+    margin-top: 0;
 }
 
 .checkout-fee-row {
@@ -241,6 +248,7 @@
 }
 
 @media (max-width: 600px) {
+    .pickup-fields,
     .delivery-fields {
         grid-template-columns: 1fr;
     }
