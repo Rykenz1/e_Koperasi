@@ -235,8 +235,10 @@ Admin inventory URLs:
   with `FOR UPDATE`, allocates the next per-outlet daily order token
   (`001`–`999`) via `order_token_counter`, writes `order_item` plus `Stock_Out`
   audit rows, and creates a `payment` row with status `Pending`. The token is
-  display-only; `order_id` remains the internal key. Orders above 999 per outlet
-  per day are rejected.
+  display-only; `order_id` remains the internal key. Outlet staff, Delivery, and
+  customers (`my_orders.php` and `payment.php`) all see the token as the primary
+  order label, with `Ref #<order_id>` as a secondary unique reference on customer
+  pages. Orders above 999 per outlet per day are rejected.
 - `payment.php` is a demo gateway: "Payment Successful" sets the payment to
   `Success` while the order stays `Pending`; "Payment Failed" leaves it
   `Pending` for retry. Cancelling after a failure sets the order to `Cancelled`,

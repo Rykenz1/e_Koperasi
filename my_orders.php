@@ -3,6 +3,7 @@
 require_once 'includes/db_connect.php';
 require_once 'includes/storefront_helpers.php';
 require_once 'includes/delivery_helpers.php';
+require_once 'includes/order_token_helpers.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role    = $_SESSION['role'] ?? '';
@@ -31,7 +32,7 @@ $cancelled_id  = isset($_GET['order_id']) ? intval($_GET['order_id']) : 0;
 
 $orders = [];
 $stmt = $conn->prepare("
-    SELECT o.order_id, o.order_date, o.fulfilment_method, o.pickup_datetime, o.order_status, o.total_amount, o.delivery_fee,
+    SELECT o.order_id, o.order_token, o.order_date, o.fulfilment_method, o.pickup_datetime, o.order_status, o.total_amount, o.delivery_fee,
            ou.outlet_id, ou.outlet_name, ou.location,
            p.payment_method, p.payment_status, p.payment_date, p.transaction_reference,
            d.hostel_block, d.room_number, d.delivery_status, d.date_of_delivery,
@@ -60,6 +61,7 @@ while ($row = $result->fetch_assoc()) {
     if (!isset($orders[$order_id])) {
         $orders[$order_id] = [
             'order_id'              => $order_id,
+            'order_token_label'     => format_order_token($row['order_token'] ?? 0),
             'order_date'            => $row['order_date'],
             'fulfilment_method'     => $row['fulfilment_method'],
             'pickup_datetime'       => $row['pickup_datetime'] ?? null,
@@ -103,6 +105,30 @@ if ($paid && $placed_id > 0) {
         if ($order['order_id'] === $placed_id) {
             $placed_order = $order;
             break;
+        }
+    }
+}
+
+$cancelled_order = null;
+if ($payment_state === 'cancelled' && $cancelled_id > 0) {
+    foreach ($orders as $order) {
+        if ($order['order_id'] === $cancelled_id) {
+            $cancelled_order = $order;
+            break;
+        }
+    }
+
+    if ($cancelled_order === null) {
+        $token_stmt = $conn->prepare("SELECT order_token FROM orders WHERE order_id = ? AND user_id = ? LIMIT 1");
+        $token_stmt->bind_param('ii', $cancelled_id, $user_id);
+        $token_stmt->execute();
+        $token_row = $token_stmt->get_result()->fetch_assoc();
+        $token_stmt->close();
+        if ($token_row) {
+            $cancelled_order = [
+                'order_id'          => $cancelled_id,
+                'order_token_label' => format_order_token($token_row['order_token'] ?? 0),
+            ];
         }
     }
 }
@@ -156,7 +182,7 @@ $orders_page = [
 
     <?php if ($placed_order): ?>
         <div class="alert alert-success">
-            Payment successful. Order #<?php echo intval($placed_order['order_id']); ?> is pending
+            Payment successful. Order #<?php echo htmlspecialchars($placed_order['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> (Ref #<?php echo intval($placed_order['order_id']); ?>) is pending
             <?php echo $placed_order['fulfilment_method'] === 'Delivery' ? 'preparation for delivery' : 'pickup'; ?>
             at <?php echo htmlspecialchars($placed_order['outlet_name']); ?><?php echo $placed_order['fulfilment_method'] === 'Pickup' && !empty($placed_order['pickup_datetime']) ? ' for ' . htmlspecialchars(storefront_pickup_label($placed_order['pickup_datetime'])) : ''; ?>.
         </div>
@@ -164,7 +190,11 @@ $orders_page = [
 
     <?php if ($payment_state === 'cancelled'): ?>
         <div class="alert alert-success">
-            Order #<?php echo $cancelled_id > 0 ? intval($cancelled_id) : ''; ?> was cancelled and its stock was restored.
+            <?php if ($cancelled_order): ?>
+                Order #<?php echo htmlspecialchars($cancelled_order['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> (Ref #<?php echo intval($cancelled_order['order_id']); ?>) was cancelled and its stock was restored.
+            <?php else: ?>
+                Order #<?php echo $cancelled_id > 0 ? intval($cancelled_id) : ''; ?> was cancelled and its stock was restored.
+            <?php endif; ?>
         </div>
     <?php endif; ?>
 
@@ -189,7 +219,7 @@ $orders_page = [
                 <article class="order-card">
                     <header class="order-card-header">
                         <div>
-                            <h2>Order #<?php echo intval($order['order_id']); ?></h2>
+                            <h2>Order #<?php echo htmlspecialchars($order['order_token_label'], ENT_QUOTES, 'UTF-8'); ?></h2>
                             <p>
                                 <?php echo htmlspecialchars($order['order_date']); ?> &middot;
                                 <?php echo htmlspecialchars($order['outlet_name']); ?>
@@ -254,8 +284,9 @@ $orders_page = [
 
                     <footer class="order-card-footer">
                         <span class="order-reference">
+                            Ref #<?php echo intval($order['order_id']); ?> &middot;
                             <?php if (!empty($order['transaction_reference'])): ?>
-                                Ref: <?php echo htmlspecialchars($order['transaction_reference']); ?>
+                                Payment: <?php echo htmlspecialchars($order['transaction_reference']); ?>
                             <?php else: ?>
                                 Payment reference pending
                             <?php endif; ?>

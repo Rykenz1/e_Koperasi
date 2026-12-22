@@ -2,6 +2,7 @@
 // payment.php - Simulated payment gateway for customer orders
 require_once 'includes/db_connect.php';
 require_once 'includes/storefront_helpers.php';
+require_once 'includes/order_token_helpers.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role    = $_SESSION['role'] ?? '';
@@ -40,7 +41,7 @@ $flash_type = 'error';
 function load_payment_order($conn, int $order_id, int $user_id): ?array
 {
     $stmt = $conn->prepare("
-        SELECT o.order_id, o.user_id, o.outlet_id, o.order_date,
+        SELECT o.order_id, o.order_token, o.user_id, o.outlet_id, o.order_date,
                o.fulfilment_method, o.pickup_datetime, o.order_status, o.total_amount, o.delivery_fee,
                ou.outlet_name, ou.location,
                p.payment_id, p.amount, p.payment_method, p.payment_status,
@@ -272,7 +273,7 @@ $storefront_config = [
     <div class="checkout-heading">
         <a class="back-link" href="my_orders.php">&larr; Back to My Orders</a>
         <h1>Payment simulation</h1>
-        <p>Order #<?php echo intval($order['order_id']); ?> &middot; <?php echo htmlspecialchars($order['outlet_name']); ?></p>
+        <p>Order #<?php echo htmlspecialchars(format_order_token($order['order_token'] ?? 0), ENT_QUOTES, 'UTF-8'); ?> (Ref #<?php echo intval($order['order_id']); ?>) &middot; <?php echo htmlspecialchars($order['outlet_name']); ?></p>
     </div>
 
     <?php if (!empty($flash)): ?>
@@ -284,7 +285,7 @@ $storefront_config = [
         <div class="payment-summary-grid">
             <div class="payment-summary-item">
                 <span>Order</span>
-                <strong>#<?php echo intval($order['order_id']); ?></strong>
+                <strong>#<?php echo htmlspecialchars(format_order_token($order['order_token'] ?? 0), ENT_QUOTES, 'UTF-8'); ?> &middot; Ref #<?php echo intval($order['order_id']); ?></strong>
             </div>
             <div class="payment-summary-item">
                 <span>Total</span>
