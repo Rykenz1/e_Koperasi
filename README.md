@@ -105,6 +105,13 @@ Open <http://localhost:8000/index.php> for the storefront, or
 Database defaults live in `includes/db_connect.php` and can be overridden with
 the `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME` environment variables.
 
+When an outlet Staff/Admin marks a **Pickup** order `Ready`, the dashboard POSTs
+`{"order_id": <id>}` to the URL in `NOTIFY_API_URL` (AWS Lambda/API Gateway) to
+email the customer. If `NOTIFY_API_URL` is unset the hook is skipped; a failed
+call is logged and never blocks or reverts the status update. Delivery orders
+are intentionally excluded for now. On AWS set it via Apache `SetEnv` (mod_php)
+or `env[NOTIFY_API_URL]` in the PHP-FPM pool config.
+
 > `includes/db_connect.php` is tracked (it holds no secrets; config is
 > env-driven). `e_koperasi_db.sql` and `run_php.sh` are intentionally gitignored.
 > They exist locally but are not guaranteed in a fresh clone, so keep them in
