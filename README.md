@@ -27,6 +27,7 @@ stack and vanilla HTML/CSS/JS.
   - Live order queue: paid active orders (`Pending`/`Ready` with
     `payment_status = 'Success'`) refresh every 4 seconds, with the sidebar
     counter updating on every tab. `Pending` is displayed as "Pending prepare".
+    A live search box filters the active cards by order token as you type.
   - Read-only Order History tab for Completed/Cancelled orders, and a
     "Cancel Order" action on active cards that restores stock in a transaction
     and refunds a `Success` payment. Delivery orders show the hostel address,
@@ -267,6 +268,11 @@ Admin inventory URLs:
   orders whose payment is `Success` (unpaid/failed orders stay hidden). Each
   order includes an `items` array (name, quantity, unit price, subtotal) and,
   for delivery orders, address/status/courier fields.
+- The active queue search filters rendered cards by `data-order-token` on each
+  keystroke (optional leading `#`, whitespace trimmed, substring match on the
+  zero-padded token), without refetching or changing the sidebar counter. An
+  active search is reapplied after poll rebuilds, and no-match feedback is
+  separate from the genuine "no pending or ready orders" message.
 - Required items are expanded by default on each order card. The `Hide Items` /
   `Show Items` button collapses just that order's list; collapsed orders are
   remembered across poll-driven rebuilds.

@@ -414,6 +414,9 @@ function filterInventory() {
     const ENDPOINT = 'api/fetch_orders.php';
     const badge = document.getElementById('orderQueueCount');
     const queue = document.getElementById('orderQueueList');
+    const searchInput = document.getElementById('orderSearch');
+    const searchStatus = document.getElementById('orderSearchStatus');
+    const searchEmpty = document.getElementById('orderSearchEmpty');
 
     if (!badge && !queue) {
         return;
@@ -547,6 +550,7 @@ function filterInventory() {
         const card = document.createElement('div');
         card.className = 'item-card order-card';
         card.dataset.orderId = String(order.order_id);
+        card.dataset.orderToken = order.order_token_label || '';
         const tokenLabel = order.order_token_label || '---';
         const isDelivery = order.fulfilment_method === 'Delivery';
         const deliveryStatus = order.delivery_status || null;
@@ -732,6 +736,72 @@ function filterInventory() {
         return card;
     }
 
+    let activeTokenQuery = '';
+
+    function applyOrderFilter() {
+        if (!queue) {
+            return;
+        }
+
+        activeTokenQuery = searchInput
+            ? searchInput.value.trim().replace(/^#\s*/, '')
+            : '';
+
+        const cards = Array.from(queue.querySelectorAll('.order-card'));
+        let visibleCount = 0;
+
+        cards.forEach(card => {
+            const matches = !activeTokenQuery
+                || (card.dataset.orderToken || '').indexOf(activeTokenQuery) !== -1;
+            card.hidden = !matches;
+            if (matches) {
+                visibleCount++;
+            }
+        });
+
+        // The queue itself is empty: let the existing "no active orders"
+        // message show and suppress search-specific feedback.
+        if (cards.length === 0) {
+            if (searchStatus) {
+                searchStatus.hidden = true;
+                searchStatus.textContent = '';
+            }
+            if (searchEmpty) {
+                searchEmpty.hidden = true;
+                searchEmpty.textContent = '';
+            }
+            return;
+        }
+
+        if (!activeTokenQuery) {
+            if (searchStatus) {
+                searchStatus.hidden = true;
+                searchStatus.textContent = '';
+            }
+            if (searchEmpty) {
+                searchEmpty.hidden = true;
+                searchEmpty.textContent = '';
+            }
+            return;
+        }
+
+        if (searchStatus) {
+            const showCount = visibleCount > 0;
+            searchStatus.hidden = !showCount;
+            searchStatus.textContent = showCount
+                ? 'Showing ' + visibleCount + ' of ' + cards.length + ' active orders'
+                : '';
+        }
+
+        if (searchEmpty) {
+            const noMatches = visibleCount === 0;
+            searchEmpty.hidden = !noMatches;
+            searchEmpty.textContent = noMatches
+                ? 'No active orders match token #' + activeTokenQuery + '.'
+                : '';
+        }
+    }
+
     function render(data) {
         if (badge) {
             badge.textContent = String(data.count);
@@ -755,12 +825,14 @@ function filterInventory() {
             empty.className = 'queue-empty';
             empty.textContent = 'No pending or ready orders for ' + outletName + ' right now.';
             queue.replaceChildren(empty);
+            applyOrderFilter();
             return;
         }
 
         const fragment = document.createDocumentFragment();
         data.orders.forEach(order => fragment.appendChild(makeCard(order)));
         queue.replaceChildren(fragment);
+        applyOrderFilter();
     }
 
     async function poll() {
@@ -789,10 +861,15 @@ function filterInventory() {
         }
     }
 
-    // The first paint is PHP-rendered; wire up its toggles before polling.
+    // The first paint is PHP-rendered; wire up its toggles and any restored
+    // search text before polling.
+    if (searchInput) {
+        searchInput.addEventListener('input', applyOrderFilter);
+    }
     if (queue) {
         queue.querySelectorAll('.order-toggle').forEach(bindToggle);
     }
+    applyOrderFilter();
 
     poll();
     setInterval(() => {

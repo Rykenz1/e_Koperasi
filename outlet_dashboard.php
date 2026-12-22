@@ -1144,6 +1144,15 @@ if ($active_tab === 'logs') {
             <?php elseif ($active_tab === 'orders'): ?>
                 <h1 class="page-title" style="margin-bottom: 22px;">Active Order Queue</h1>
 
+                <div class="order-search">
+                    <input type="search" id="orderSearch" class="search-input order-search-input"
+                           placeholder="Search active order by token (e.g. 005)"
+                           aria-label="Search active orders by order token"
+                           aria-controls="orderQueueList"
+                           autocomplete="off">
+                    <p class="order-search-status" id="orderSearchStatus" role="status" aria-live="polite" hidden></p>
+                </div>
+
                 <div class="card-list" id="orderQueueList"
                      data-outlet-name="<?php echo htmlspecialchars($outlet_name, ENT_QUOTES, 'UTF-8'); ?>"
                      data-delivery-staff="<?php echo htmlspecialchars(json_encode($delivery_staff, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, 'UTF-8'); ?>">
@@ -1160,7 +1169,8 @@ if ($active_tab === 'logs') {
                             $can_cancel        = !($is_delivery_order
                                 && in_array($delivery_status, ['Out_Of_Delivery', 'Delivered'], true));
                             ?>
-                            <div class="item-card order-card" data-order-id="<?php echo $ord['order_id']; ?>">
+                            <div class="item-card order-card" data-order-id="<?php echo $ord['order_id']; ?>"
+                                 data-order-token="<?php echo htmlspecialchars($ord['order_token_label'], ENT_QUOTES, 'UTF-8'); ?>">
                                 <div class="item-info">
                                     <h3>
                                         Order #<?php echo htmlspecialchars($ord['order_token_label'], ENT_QUOTES, 'UTF-8'); ?> &mdash; <?php echo htmlspecialchars($ord['customer_name']); ?>
@@ -1265,6 +1275,7 @@ if ($active_tab === 'logs') {
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </div>
+                <p class="queue-empty order-search-empty" id="orderSearchEmpty" role="status" aria-live="polite" hidden></p>
 
             <?php elseif ($active_tab === 'order_history'): ?>
                 <h1 class="page-title" style="margin-bottom: 22px;">Order History</h1>
