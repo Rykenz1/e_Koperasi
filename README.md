@@ -18,7 +18,10 @@ stack and vanilla HTML/CSS/JS.
   - Master product, group, and variant management.
 - **Outlet dashboard**
   - Outlet-scoped inventory, stock adjustment, reorder levels, and availability.
-  - Add standalone products or assign existing catalog products to the outlet.
+  - Add standalone products or bulk-assign existing catalog products to the outlet.
+    The "From Catalog" tab uses repeatable rows, each with a searchable catalog
+    picker, initial stock, low-stock alert level, and availability; a batch saves
+    all-or-nothing.
   - For grouped variants, master fields are admin-managed; staff edit only
     branch stock settings.
   - Live order queue: paid active orders (`Pending`/`Ready` with

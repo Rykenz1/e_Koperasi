@@ -152,13 +152,22 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
   reopen flag; a full-page server error simply shows the page alert.
 - Admin does **not** distribute products to branches; branch staff add catalog items to their outlet.
 - Outlet staff may still create standalone products from the outlet dashboard.
-- The outlet add-item modal's "From Catalog" tab is a searchable combobox
-  (`#catalogProductPicker`), not a native `<select>`: `outlet_dashboard.php` emits the
-  unassigned master products as `window.CATALOG_PRODUCTS` JSON (name, group, category,
-  price) and `js/outlet.js` filters them client-side on all three fields. A hidden
-  `product_id` carries the chosen ID; both the picker and `assign_existing_product`
-  reject an empty selection. It reuses the `.combobox` CSS in `css/inventory.css` and
-  is self-contained (the admin bulk-add combobox in `js/admin.js` stays separate).
+- The outlet add-item modal's "From Catalog" tab is a repeatable bulk form
+  (`#existingProductForm`, `#catalogBulkRows`, `#catalogRowTemplate`) posted as
+  `assign_catalog_products`. Each row has a searchable master-product combobox
+  (`.catalog-product-value` hidden input, array name `product_id[]`) plus Initial Stock,
+  Low-Stock Alert, and Availability. `outlet_dashboard.php` emits unassigned master
+  products as `window.CATALOG_PRODUCTS` JSON (name, group, category, price) and
+  `js/outlet.js` filters them client-side; products selected in another row are hidden
+  from that row's picker. The first row cannot be deleted and "Add product +" appends
+  rows via the template. Rows left at the defaults (blank product, stock 10, alert 5,
+  Active) are skipped; completed rows are validated client-side and again server-side
+  for product, non-negative whole-number stock/alert, duplicate product, and existing
+  outlet inventory. The handler adds every row in one transaction (all-or-nothing),
+  logging `Stock_In` only when initial stock is greater than zero. It reuses the
+  `.combobox` CSS in `css/inventory.css` and the `.bulk-*` shell, with the row grid in
+  `css/outlet.css`; it is self-contained (the admin bulk-add combobox in `js/admin.js`
+  stays separate). There is no server-side modal reopen on validation failure.
 - For grouped variants, outlet staff can edit only branch stock, reorder level, and availability.
   Name, category, price, and image are admin-managed and read-only at the outlet.
 - Admin inventory URLs:

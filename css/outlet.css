@@ -153,6 +153,59 @@
     border-color: var(--primary-blue);
 }
 
+/* --- Catalog bulk-add rows ------------------------------------------------ */
+#addProductModal .modal-box {
+    max-width: 860px;
+}
+
+.catalog-bulk-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.catalog-bulk-row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 2.4fr) minmax(92px, 0.75fr) minmax(112px, 0.85fr) minmax(140px, 1fr);
+    gap: 10px;
+    align-items: start;
+}
+
+.catalog-bulk-row > .bulk-delete {
+    align-self: center;
+}
+
+.catalog-bulk-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.catalog-bulk-label {
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.catalog-bulk-row .combobox {
+    flex: none;
+    width: 100%;
+}
+
+.catalog-bulk-input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.catalog-row-hint {
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
 /* --- Responsive overrides -------------------------------------------------
    This file loads after the shared responsive blocks in dashboard.css and
    inventory.css, so the outlet spacing overrides above must be lowered again
@@ -176,5 +229,53 @@
     .item-card {
         padding: 16px;
         gap: 12px;
+    }
+}
+
+@media (max-width: 760px) {
+    .catalog-bulk-row {
+        grid-template-columns: 32px repeat(2, minmax(0, 1fr));
+    }
+
+    .catalog-bulk-row > .bulk-delete {
+        grid-column: 1;
+        grid-row: 1;
+        align-self: start;
+        margin-top: 20px;
+    }
+
+    .catalog-bulk-product {
+        grid-column: 2 / -1;
+        grid-row: 1;
+    }
+
+    .catalog-bulk-stock {
+        grid-column: 2;
+        grid-row: 2;
+    }
+
+    .catalog-bulk-reorder {
+        grid-column: 3;
+        grid-row: 2;
+    }
+
+    .catalog-bulk-status {
+        grid-column: 2 / -1;
+        grid-row: 3;
+    }
+}
+
+@media (max-width: 480px) {
+    .catalog-bulk-stock,
+    .catalog-bulk-reorder {
+        grid-column: 2 / -1;
+    }
+
+    .catalog-bulk-reorder {
+        grid-row: 3;
+    }
+
+    .catalog-bulk-status {
+        grid-row: 4;
     }
 }

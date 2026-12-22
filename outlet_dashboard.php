@@ -167,41 +167,137 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $active_tab = 'inventory';
         }
 
-        // --- ASSIGN EXISTING MASTER PRODUCT TO THIS OUTLET ---
-        elseif ($action === 'assign_existing_product') {
-            $product_id     = intval($_POST['product_id']);
-            $stock_quantity = max(0, intval($_POST['stock_quantity']));
-            $reorder_level  = max(0, intval($_POST['reorder_level']));
-            $status         = ($_POST['status'] === 'Inactive') ? 'Inactive' : 'Active';
+        // --- ADD ONE OR MORE MASTER CATALOG PRODUCTS TO THIS OUTLET ---
+        elseif ($action === 'assign_catalog_products') {
+            $product_values = $_POST['product_id'] ?? [];
+            $stock_values   = $_POST['stock_quantity'] ?? [];
+            $reorder_values = $_POST['reorder_level'] ?? [];
+            $status_values  = $_POST['status'] ?? [];
 
-            if ($product_id > 0) {
+            foreach (['product_values', 'stock_values', 'reorder_values', 'status_values'] as $posted_key) {
+                if (!is_array($$posted_key)) $$posted_key = [];
+            }
+
+            $row_count = max(
+                count($product_values),
+                count($stock_values),
+                count($reorder_values),
+                count($status_values)
+            );
+
+            try {
+                $rows = [];
+                $seen_products = [];
+
+                for ($i = 0; $i < $row_count; $i++) {
+                    $product_raw = $product_values[$i] ?? '';
+                    $stock_raw   = is_scalar($stock_values[$i] ?? '') ? trim((string) $stock_values[$i]) : '';
+                    $reorder_raw = is_scalar($reorder_values[$i] ?? '') ? trim((string) $reorder_values[$i]) : '';
+                    $status_raw  = is_scalar($status_values[$i] ?? '') ? (string) $status_values[$i] : '';
+                    $product_id  = is_scalar($product_raw) ? intval($product_raw) : 0;
+                    $status      = ($status_raw === 'Inactive') ? 'Inactive' : 'Active';
+                    $row_number  = $i + 1;
+
+                    // Ignore untouched rows, using the form's default values. A row
+                    // with only stock settings changed still needs a product so the
+                    // mistake is reported instead of silently dropped.
+                    if ($product_id <= 0 && $stock_raw === '10' && $reorder_raw === '5' && $status === 'Active') {
+                        continue;
+                    }
+
+                    if ($product_id <= 0) {
+                        throw new RuntimeException("Row $row_number: choose a master catalog product.");
+                    }
+                    if (!preg_match('/^\d+$/', $stock_raw)) {
+                        throw new RuntimeException("Row $row_number: initial stock must be a whole number of 0 or more.");
+                    }
+                    if (!preg_match('/^\d+$/', $reorder_raw)) {
+                        throw new RuntimeException("Row $row_number: low-stock alert level must be a whole number of 0 or more.");
+                    }
+                    if (isset($seen_products[$product_id])) {
+                        $first_row = $seen_products[$product_id];
+                        throw new RuntimeException("Row $row_number: this product is already selected in row $first_row.");
+                    }
+                    $seen_products[$product_id] = $row_number;
+
+                    $rows[] = [
+                        'row_number' => $row_number,
+                        'product_id' => $product_id,
+                        'stock'      => intval($stock_raw),
+                        'reorder'    => intval($reorder_raw),
+                        'status'     => $status,
+                    ];
+                }
+
+                if (empty($rows)) {
+                    throw new RuntimeException('Choose at least one catalog product to add.');
+                }
+
                 $conn->begin_transaction();
 
-                $inv = $conn->prepare("INSERT INTO outlet_inventory (outlet_id, product_id, stock_quantity, reorder_level, status) VALUES (?, ?, ?, ?, ?)");
-                $inv->bind_param("iiiis", $outlet_id, $product_id, $stock_quantity, $reorder_level, $status);
-                $inv->execute();
-                $inv->close();
+                $added = 0;
+                foreach ($rows as $row) {
+                    $row_number = $row['row_number'];
+                    $product_id = $row['product_id'];
 
-                // if ($stock_quantity > 0) {
-                //     $log = $conn->prepare("INSERT INTO inventory_transaction (product_id, staff_user_id, transaction_type, quantity_changed, remarks) VALUES (?, ?, 'Stock_In', ?, ?)");
-                //     $remark = "Added catalog item to $outlet_name";
-                //     $log->bind_param("iiis", $product_id, $staff_id, $stock_quantity, $remark);
-                //     $log->execute();
-                //     $log->close();
-                // }
-                if ($stock_quantity > 0) {
-                    $log = $conn->prepare("INSERT INTO inventory_transaction (outlet_id, product_id, staff_user_id, transaction_type, quantity_changed, remarks) VALUES (?, ?, ?, 'Stock_In', ?, ?)");
-                    $remark = "Added catalog item to $outlet_name";
-                    $log->bind_param("iiiis", $outlet_id, $product_id, $staff_id, $stock_quantity, $remark);
-                    $log->execute();
-                    $log->close();
+                    $chk_product = $conn->prepare("SELECT product_id FROM product WHERE product_id = ? FOR UPDATE");
+                    $chk_product->bind_param("i", $product_id);
+                    $chk_product->execute();
+                    $product_exists = $chk_product->get_result()->fetch_assoc();
+                    $chk_product->close();
+                    if (!$product_exists) {
+                        throw new RuntimeException("Row $row_number: the selected catalog product no longer exists.");
+                    }
+
+                    $chk_inv = $conn->prepare("SELECT product_id FROM outlet_inventory WHERE outlet_id = ? AND product_id = ? FOR UPDATE");
+                    $chk_inv->bind_param("ii", $outlet_id, $product_id);
+                    $chk_inv->execute();
+                    $already_added = $chk_inv->get_result()->fetch_assoc();
+                    $chk_inv->close();
+                    if ($already_added) {
+                        throw new RuntimeException("Row $row_number: that product is already in this outlet's inventory.");
+                    }
+
+                    $inv = $conn->prepare("INSERT INTO outlet_inventory (outlet_id, product_id, stock_quantity, reorder_level, status) VALUES (?, ?, ?, ?, ?)");
+                    $inv->bind_param("iiiis", $outlet_id, $product_id, $row['stock'], $row['reorder'], $row['status']);
+                    $inv->execute();
+                    $inv->close();
+
+                    if ($row['stock'] > 0) {
+                        $log = $conn->prepare("INSERT INTO inventory_transaction (outlet_id, product_id, staff_user_id, transaction_type, quantity_changed, remarks) VALUES (?, ?, ?, 'Stock_In', ?, ?)");
+                        $remark = "Added catalog item to $outlet_name";
+                        $log->bind_param("iiiis", $outlet_id, $product_id, $staff_id, $row['stock'], $remark);
+                        $log->execute();
+                        $log->close();
+                    }
+
+                    $added++;
                 }
 
                 $conn->commit();
-                $message = "Catalog item added to this outlet's inventory.";
+                $message = $added === 1
+                    ? "1 catalog product added to $outlet_name inventory."
+                    : "$added catalog products added to $outlet_name inventory.";
                 $msg_type = "success";
-            } else {
-                $message = "Please choose a catalog product from the list.";
+            } catch (Throwable $exception) {
+                try {
+                    $conn->rollback();
+                } catch (Throwable $ignored) {
+                    // No active transaction to roll back.
+                }
+                if ($exception instanceof mysqli_sql_exception) {
+                    if (intval($exception->getCode()) === 1062) {
+                        $message = "One of the selected products was just added to this outlet. Refresh the page and check the list.";
+                    } else {
+                        error_log('Catalog bulk add error: ' . $exception->getMessage());
+                        $message = "We could not add those catalog products. Please try again.";
+                    }
+                } elseif ($exception instanceof RuntimeException) {
+                    $message = $exception->getMessage();
+                } else {
+                    error_log('Catalog bulk add error: ' . $exception->getMessage());
+                    $message = "We could not add those catalog products. Please try again.";
+                }
                 $msg_type = "error";
             }
             $active_tab = 'inventory';
@@ -1407,53 +1503,90 @@ if ($active_tab === 'logs') {
                 <button type="submit" class="btn-submit">Create & Add to Outlet</button>
             </form>
 
-            <!-- Form B: Assign Existing Master Product to Outlet -->
+            <!-- Form B: Add One or More Master Catalog Products to Outlet -->
             <?php if (!empty($unassigned_products)): ?>
-                <form method="POST" id="existingProductForm" style="display:none;">
+                <form method="POST" id="existingProductForm" style="display:none;" novalidate>
                     <?php echo csrf_field(); ?>
-                    <input type="hidden" name="action" value="assign_existing_product">
-                    <div class="form-group">
-                        <label for="catalogProductInput">Select Master Catalog Product *</label>
-                        <div class="combobox catalog-combobox" id="catalogProductPicker">
-                            <div class="combobox-field">
-                                <input type="text" class="combobox-input" id="catalogProductInput"
-                                       placeholder="Search by product, group or category"
-                                       autocomplete="off" role="combobox" aria-expanded="false"
-                                       aria-controls="catalogProductPanel" aria-autocomplete="list">
-                                <input type="hidden" name="product_id" id="catalogProductValue" value="">
-                                <span class="combobox-chevron" aria-hidden="true">&#9662;</span>
-                            </div>
-                            <div class="combobox-panel" id="catalogProductPanel" hidden>
-                                <div class="combobox-options" id="catalogProductOptions"
-                                     role="listbox" aria-label="Catalog products"></div>
-                            </div>
-                        </div>
-                        <small class="form-hint" id="catalogProductHint">
-                            Type to narrow the list of <?php echo count($catalog_products); ?> items.
+                    <input type="hidden" name="action" value="assign_catalog_products">
+
+                    <div id="catalogBulkError" class="alert alert-error bulk-error" hidden role="alert"></div>
+
+                    <div class="bulk-hint">
+                        Pick products from the master catalog and set their branch stock settings.
+                        Product names, prices and images stay managed by the admin.
+                    </div>
+
+                    <div class="catalog-bulk-rows" id="catalogBulkRows"></div>
+
+                    <button type="button" class="bulk-add-link" id="addCatalogRowBtn">Add product +</button>
+
+                    <div class="bulk-footer">
+                        <small class="form-hint">
+                            Untouched blank rows are skipped. Every completed row is added together, or none are.
                         </small>
-                    </div>
-                    <div style="display: flex; gap: 12px;">
-                        <div class="form-group" style="flex:1;">
-                            <label>Initial Stock *</label>
-                            <input type="number" name="stock_quantity" min="0" value="10" required>
-                        </div>
-                        <div class="form-group" style="flex:1;">
-                            <label>Low-Stock Alert Level</label>
-                            <input type="number" name="reorder_level" min="0" value="5">
+                        <div class="bulk-actions">
+                            <button type="button" class="bulk-cancel" onclick="closeModal('addProductModal')">Cancel</button>
+                            <button type="submit" class="btn-submit">Add to Outlet Inventory</button>
                         </div>
                     </div>
-                    <div class="form-group">
-                        <label>Availability</label>
-                        <select name="status">
-                            <option value="Active">Available (Active)</option>
-                            <option value="Inactive">Unavailable (Inactive)</option>
-                        </select>
-                    </div>
-                    <button type="submit" class="btn-submit">Add to Outlet Inventory</button>
                 </form>
             <?php endif; ?>
         </div>
     </div>
+
+    <?php if (!empty($unassigned_products)): ?>
+        <template id="catalogRowTemplate">
+            <div class="catalog-bulk-row">
+                <button type="button" class="bulk-delete" title="Remove this row" aria-label="Remove this row">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 6h18"></path>
+                        <path d="M8 6V4h8v2"></path>
+                        <path d="M6 6l1 14h10l1-14"></path>
+                        <path d="M10 10v6M14 10v6"></path>
+                    </svg>
+                </button>
+
+                <div class="catalog-bulk-field catalog-bulk-product">
+                    <span class="catalog-bulk-label">Select Master Catalog Product *</span>
+                    <div class="combobox catalog-combobox">
+                        <div class="combobox-field">
+                            <input type="text" class="bulk-input combobox-input"
+                                   placeholder="Search by product, group or category"
+                                   autocomplete="off" role="combobox" aria-expanded="false"
+                                   aria-autocomplete="list" aria-label="Select master catalog product">
+                            <input type="hidden" name="product_id[]" class="catalog-product-value" value="">
+                            <span class="combobox-chevron" aria-hidden="true">&#9662;</span>
+                        </div>
+                        <div class="combobox-panel" hidden>
+                            <div class="combobox-options" role="listbox" aria-label="Catalog products"></div>
+                        </div>
+                    </div>
+                    <small class="catalog-row-hint">Search by product, group or category.</small>
+                </div>
+
+                <div class="catalog-bulk-field catalog-bulk-stock">
+                    <span class="catalog-bulk-label">Initial Stock *</span>
+                    <input type="number" name="stock_quantity[]" class="bulk-input catalog-bulk-input"
+                           min="0" step="1" value="10" aria-label="Initial stock">
+                </div>
+
+                <div class="catalog-bulk-field catalog-bulk-reorder">
+                    <span class="catalog-bulk-label">Low-Stock Alert</span>
+                    <input type="number" name="reorder_level[]" class="bulk-input catalog-bulk-input"
+                           min="0" step="1" value="5" aria-label="Low-stock alert level">
+                </div>
+
+                <div class="catalog-bulk-field catalog-bulk-status">
+                    <span class="catalog-bulk-label">Availability</span>
+                    <select name="status[]" class="bulk-input catalog-bulk-input" aria-label="Availability">
+                        <option value="Active">Available</option>
+                        <option value="Inactive">Unavailable</option>
+                    </select>
+                </div>
+            </div>
+        </template>
+    <?php endif; ?>
 
     <!-- MODAL 2: EDIT PRODUCT & OUTLET INVENTORY -->
     <div class="modal-overlay" id="editProductModal">
