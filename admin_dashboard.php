@@ -195,11 +195,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $hashed = password_hash($password, PASSWORD_DEFAULT);
             $stmt = $conn->prepare("INSERT INTO user (outlet_id, username, fullname, email, password, phone_number, role, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
             $stmt->bind_param("issssss", $outlet_id, $username, $fullname, $email, $hashed, $phone, $role);
-            if ($stmt->execute()) {
-                $message = "Staff account '$username' created successfully.";
-                $msg_type = "success";
-            } else {
-                $message = "Failed to create account (email or username may already exist).";
+            try {
+                if ($stmt->execute()) {
+                    $message = "Staff account '$username' created successfully.";
+                    $msg_type = "success";
+                } else {
+                    $message = "Failed to create account (email or username may already exist).";
+                    $msg_type = "error";
+                }
+            } catch (mysqli_sql_exception $e) {
+                error_log('Admin create staff error: ' . $e->getMessage());
+                $message = (int)$e->getCode() === 1062
+                    ? "Failed to create account (email or username may already exist)."
+                    : "Failed to create account. Please try again.";
                 $msg_type = "error";
             }
             $stmt->close();

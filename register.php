@@ -34,15 +34,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
     } elseif (strlen($password) < 6) {
         $error = "Password must be at least 6 characters long.";
     } else {
-        // 3. Check if Email already exists (email has a UNIQUE index in your SQL)
-        $check_stmt = $conn->prepare("SELECT user_id FROM user WHERE email = ?");
-        $check_stmt->bind_param("s", $email);
+        // 3. Check username (case-sensitive) and email (case-insensitive) first
+        $check_stmt = $conn->prepare(
+            "SELECT
+                EXISTS(SELECT 1 FROM user WHERE username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin) AS username_taken,
+                EXISTS(SELECT 1 FROM user WHERE email = ?) AS email_taken"
+        );
+        $check_stmt->bind_param("ss", $username, $email);
         $check_stmt->execute();
-        $check_stmt->store_result();
-        $email_taken = $check_stmt->num_rows > 0;
+        $taken = $check_stmt->get_result()->fetch_assoc();
         $check_stmt->close();
 
-        if ($email_taken) {
+        if ((int)($taken['username_taken'] ?? 0) === 1) {
+            $error = "That username is already in use.";
+        } elseif ((int)($taken['email_taken'] ?? 0) === 1) {
             $error = "An account with this email already exists.";
         } else {
             // 4. Hash the password securely (Never store plain text)
@@ -64,32 +69,40 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $role
             );
 
-            if ($insert_stmt->execute()) {
-                $new_user_id = (int)$conn->insert_id;
-                $insert_stmt->close();
+            try {
+                if ($insert_stmt->execute()) {
+                    $new_user_id = (int)$conn->insert_id;
+                    $insert_stmt->close();
 
-                $issue = otp_issue($conn, $new_user_id, $email);
-                $sent = false;
-                if ($issue['ok']) {
-                    $sent = send_otp_email($email, $fullname, $issue['code']);
+                    $issue = otp_issue($conn, $new_user_id, $email);
+                    $sent = false;
+                    if ($issue['ok']) {
+                        $sent = send_otp_email($email, $fullname, $issue['code']);
+                    }
+
+                    otp_begin_verification($new_user_id);
+                    if (!$issue['ok']) {
+                        otp_set_flash('error', $issue['message']);
+                    } elseif (!$sent) {
+                        otp_set_flash('error', "Your account was created, but we could not send the verification code. Use Resend code to try again.");
+                    } else {
+                        otp_set_flash('success', "We sent a 6-digit verification code to $email.");
+                    }
+
+                    $conn->close();
+                    header("Location: verify_otp.php");
+                    exit();
                 }
 
-                otp_begin_verification($new_user_id);
-                if (!$issue['ok']) {
-                    otp_set_flash('error', $issue['message']);
-                } elseif (!$sent) {
-                    otp_set_flash('error', "Your account was created, but we could not send the verification code. Use Resend code to try again.");
-                } else {
-                    otp_set_flash('success', "We sent a 6-digit verification code to $email.");
-                }
-
-                $conn->close();
-                header("Location: verify_otp.php");
-                exit();
-            } else {
                 error_log('Registration insert failed: ' . $insert_stmt->error);
                 $insert_stmt->close();
                 $error = "Registration failed. That username or email may already be in use.";
+            } catch (mysqli_sql_exception $e) {
+                error_log('Registration insert failed: ' . $e->getMessage());
+                $insert_stmt->close();
+                $error = (int)$e->getCode() === 1062
+                    ? "That username or email is already in use."
+                    : "Registration failed. Please try again.";
             }
         }
     }
