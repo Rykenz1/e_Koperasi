@@ -158,6 +158,7 @@ e_Koperasi/
 ├── js/
 │   ├── main.js         # Shared helpers: openModal, closeModal, toggleMenu
 │   ├── auth.js         # Password show/hide toggle (login, register, profile)
+│   ├── otp.js          # 6-box OTP entry: digits only, auto-advance, paste/backspace
 │   ├── upload.js       # Drag & drop image component for [data-dropzone]
 │   ├── dashboard.js    # Sidebar toggle (used by both dashboards)
 │   ├── admin.js        # admin_dashboard.php only

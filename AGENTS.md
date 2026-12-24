@@ -109,6 +109,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `css/profile.css` | Account/profile settings styles |
 | `js/main.js` | `openModal`, `closeModal`, `toggleMenu`, outside-click close |
 | `js/auth.js` | Password show/hide toggle (`.password-toggle`); loaded by login, register, and profile |
+| `js/otp.js` | Six-box OTP entry on `verify_otp.php`: digits only, auto-advance, backspace/arrow navigation, and paste support |
 | `js/upload.js` | Generic `[data-dropzone]` drag/drop image component |
 | `js/dashboard.js` | Sidebar toggle |
 | `js/admin.js` | Admin-only modal prefill and product-group/variant helpers |

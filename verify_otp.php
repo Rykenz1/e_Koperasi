@@ -48,7 +48,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($already_verified) {
         $error = 'This email address is already verified. Please log in.';
     } elseif ($action === 'verify') {
-        $code = trim((string)($_POST['code'] ?? ''));
+        $code_input = $_POST['code'] ?? '';
+        if (is_array($code_input)) {
+            $code_parts = [];
+            foreach ($code_input as $part) {
+                $code_parts[] = trim((string)$part);
+            }
+            $code = trim(implode('', $code_parts));
+        } else {
+            $code = trim((string)$code_input);
+        }
         $result = otp_verify_email($conn, $pending_user_id, $code);
 
         if ($result['ok']) {
@@ -130,10 +139,17 @@ $conn->close();
             <input type="hidden" name="action" value="verify">
 
             <div class="form-group">
-                <label for="code">Verification Code</label>
-                <input type="text" id="code" name="code" class="otp-input"
-                       inputmode="numeric" pattern="\d{6}" maxlength="6"
-                       autocomplete="one-time-code" placeholder="000000" required>
+                <label for="code_1">Verification Code</label>
+                <div class="otp-inputs">
+                    <?php for ($i = 1; $i <= 6; $i++): ?>
+                        <input type="text" id="code_<?php echo $i; ?>" name="code[]"
+                               class="otp-digit" inputmode="numeric" pattern="[0-9]"
+                               maxlength="1" autocapitalize="off" spellcheck="false"
+                               <?php echo $i === 1 ? 'autocomplete="one-time-code"' : 'autocomplete="off"'; ?>
+                               aria-label="Digit <?php echo $i; ?> of 6"
+                               data-otp-digit required>
+                    <?php endfor; ?>
+                </div>
             </div>
 
             <button type="submit">Verify Email</button>
@@ -151,5 +167,6 @@ $conn->close();
     <?php endif; ?>
 </div>
 
+<script src="js/otp.js"></script>
 </body>
 </html>
