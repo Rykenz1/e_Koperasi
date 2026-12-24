@@ -2,6 +2,8 @@
 // profile.php - Account/profile management for all roles
 require_once 'includes/db_connect.php';
 require_once 'includes/csrf_helpers.php';
+require_once 'includes/otp_helpers.php';
+require_once 'includes/mailer.php';
 
 $user_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 if (!$user_id) {
@@ -161,12 +163,39 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($email_taken) {
                     $errors['email'] = 'An account with this email already exists.';
                 } else {
-                    $stmt = $conn->prepare('UPDATE user SET email = ? WHERE user_id = ?');
+                    $stmt = $conn->prepare('UPDATE user SET email = ?, email_verified_at = NULL WHERE user_id = ?');
                     $stmt->bind_param('si', $new_email, $user_id);
                     if ($stmt->execute()) {
                         $stmt->close();
-                        profile_flash('success', 'Email address updated.');
-                        header('Location: profile.php');
+
+                        // The old address's pending code is no longer valid.
+                        $invalidate = $conn->prepare(
+                            'UPDATE email_otp SET consumed_at = NOW() WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL'
+                        );
+                        $purpose = EMAIL_OTP_PURPOSE;
+                        $invalidate->bind_param('is', $user_id, $purpose);
+                        $invalidate->execute();
+                        $invalidate->close();
+
+                        $issue = otp_issue($conn, $user_id, $new_email);
+                        $sent = $issue['ok']
+                            && send_otp_email(
+                                $new_email,
+                                (string)($current_user['fullname'] ?? ''),
+                                $issue['code']
+                            );
+
+                        otp_begin_verification($user_id);
+                        if (!$issue['ok']) {
+                            otp_set_flash('error', 'Your email address was updated, but a verification code could not be created. ' . $issue['message']);
+                        } elseif (!$sent) {
+                            otp_set_flash('error', 'Your email address was updated, but we could not send the verification code. Use Resend code to try again.');
+                        } else {
+                            otp_set_flash('success', "Email address updated. We sent a 6-digit verification code to $new_email.");
+                        }
+
+                        $conn->close();
+                        header('Location: verify_otp.php');
                         exit();
                     }
                     $stmt->close();

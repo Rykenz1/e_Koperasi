@@ -432,6 +432,7 @@ something.php
 !db/migrations/*.sql
 # Uploaded product images stay out of git, except the shared placeholder
 # and the hardening file that must exist on every deployment.
+aws/*
 uploads/*
 !uploads/products/
 uploads/products/*

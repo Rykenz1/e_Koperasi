@@ -184,10 +184,38 @@ body {
     margin-top: 8px;
 }
 
-/* Helper text (forgot_password.php) */
+/* Helper text (forgot_password.php / verify_otp.php) */
 .auth-hint {
     margin: 0 0 15px;
     font-size: 14px;
     line-height: 1.5;
     color: var(--text-muted);
+}
+
+/* Email OTP verification */
+.auth-container input.otp-input {
+    text-align: center;
+    letter-spacing: 0.35em;
+    font-size: 22px;
+    font-weight: 600;
+    padding-left: 16px;
+}
+
+.auth-resend {
+    margin-top: 12px;
+}
+
+.auth-container button.auth-button-secondary {
+    background-color: #ffffff;
+    color: var(--primary-blue);
+    border: 1px solid var(--primary-blue);
+}
+
+.auth-container button.auth-button-secondary:hover {
+    background-color: #eef4ff;
+}
+
+.auth-container strong {
+    color: var(--text-dark);
+    overflow-wrap: anywhere;
 }

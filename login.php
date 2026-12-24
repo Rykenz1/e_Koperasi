@@ -2,6 +2,7 @@
 
 // login.php
 require_once 'includes/db_connect.php';
+require_once 'includes/otp_helpers.php';
 
 /**
  * Only allow local storefront pages as post-login redirect targets.
@@ -53,7 +54,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $error = "Please enter both your email/username and password.";
     } else {
         // 3. Query the `user` table using prepared statements
-        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role FROM user WHERE email = ? OR username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin LIMIT 1");
+        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role, email_verified_at FROM user WHERE email = ? OR username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin LIMIT 1");
         $stmt->bind_param("ss", $login_id, $login_id);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -63,6 +64,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             if (password_verify($password, $user['password'])) {
                 // Regenerate session ID to prevent session fixation attacks
                 session_regenerate_id(true);
+
+                // Unverified self-registered accounts must complete the OTP step.
+                if (empty($user['email_verified_at'])) {
+                    otp_begin_verification((int)$user['user_id']);
+                    otp_set_flash('error', 'Please verify your email before signing in. Enter the 6-digit code we emailed you.');
+                    header("Location: verify_otp.php");
+                    exit();
+                }
+
+                otp_clear_pending_verification();
 
                 // Store user session variables
                 $_SESSION['user_id']   = $user['user_id'];

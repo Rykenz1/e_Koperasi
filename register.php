@@ -2,25 +2,30 @@
 // register.php
 
 require_once 'includes/db_connect.php';
+require_once 'includes/csrf_helpers.php';
+require_once 'includes/otp_helpers.php';
+require_once 'includes/mailer.php';
 
 $error = "";
 $success = "";
 
 // 2. Handle Form Submission
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
-    $username     = trim($_POST['username']);
-    $fullname     = trim($_POST['fullname']);
-    $email        = trim($_POST['email']);
-    $phone_number = trim($_POST['phone_number']);
-    $password     = $_POST['password'];
-    $confirm_pass = $_POST['confirm_password'];
-    
+    $username     = trim($_POST['username'] ?? '');
+    $fullname     = trim($_POST['fullname'] ?? '');
+    $email        = trim($_POST['email'] ?? '');
+    $phone_number = trim($_POST['phone_number'] ?? '');
+    $password     = $_POST['password'] ?? '';
+    $confirm_pass = $_POST['confirm_password'] ?? '';
+
     // Default public registration role is 'Customer', and outlet_id is NULL
     $role      = 'Customer';
     $outlet_id = null;
 
     // Basic Validation
-    if (empty($username) || empty($fullname) || empty($email) || empty($phone_number) || empty($password)) {
+    if (!csrf_valid($_POST['csrf_token'] ?? null)) {
+        $error = "Invalid or expired request. Please try again.";
+    } elseif (empty($username) || empty($fullname) || empty($email) || empty($phone_number) || empty($password)) {
         $error = "All fields are required.";
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $error = "Invalid email format.";
@@ -34,14 +39,16 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $check_stmt->bind_param("s", $email);
         $check_stmt->execute();
         $check_stmt->store_result();
+        $email_taken = $check_stmt->num_rows > 0;
+        $check_stmt->close();
 
-        if ($check_stmt->num_rows > 0) {
+        if ($email_taken) {
             $error = "An account with this email already exists.";
         } else {
             // 4. Hash the password securely (Never store plain text)
             $hashed_password = password_hash($password, PASSWORD_DEFAULT);
 
-            // 5. Insert new user into the `user` table
+            // 5. Insert new user into the `user` table (unverified until OTP succeeds)
             $insert_stmt = $conn->prepare(
                 "INSERT INTO user (outlet_id, username, fullname, email, password, phone_number, role) 
                  VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -58,14 +65,33 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             );
 
             if ($insert_stmt->execute()) {
-                $success = "Registration successful! You can now log in.";
+                $new_user_id = (int)$conn->insert_id;
+                $insert_stmt->close();
+
+                $issue = otp_issue($conn, $new_user_id, $email);
+                $sent = false;
+                if ($issue['ok']) {
+                    $sent = send_otp_email($email, $fullname, $issue['code']);
+                }
+
+                otp_begin_verification($new_user_id);
+                if (!$issue['ok']) {
+                    otp_set_flash('error', $issue['message']);
+                } elseif (!$sent) {
+                    otp_set_flash('error', "Your account was created, but we could not send the verification code. Use Resend code to try again.");
+                } else {
+                    otp_set_flash('success', "We sent a 6-digit verification code to $email.");
+                }
+
+                $conn->close();
+                header("Location: verify_otp.php");
+                exit();
             } else {
                 error_log('Registration insert failed: ' . $insert_stmt->error);
+                $insert_stmt->close();
                 $error = "Registration failed. That username or email may already be in use.";
             }
-            $insert_stmt->close();
         }
-        $check_stmt->close();
     }
 }
 $conn->close();
@@ -96,6 +122,7 @@ $conn->close();
     <?php endif; ?>
 
     <form action="register.php" method="POST">
+        <?php echo csrf_field(); ?>
         <div class="form-group">
             <label for="username">Username</label>
             <input type="text" id="username" name="username" maxlength="100" required 

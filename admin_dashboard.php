@@ -193,7 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg_type = "error";
         } elseif (!empty($username) && !empty($email) && !empty($password)) {
             $hashed = password_hash($password, PASSWORD_DEFAULT);
-            $stmt = $conn->prepare("INSERT INTO user (outlet_id, username, fullname, email, password, phone_number, role) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            $stmt = $conn->prepare("INSERT INTO user (outlet_id, username, fullname, email, password, phone_number, role, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
             $stmt->bind_param("issssss", $outlet_id, $username, $fullname, $email, $hashed, $phone, $role);
             if ($stmt->execute()) {
                 $message = "Staff account '$username' created successfully.";

@@ -65,6 +65,12 @@ stack and vanilla HTML/CSS/JS.
 - Profile management for every signed-in role: update username/name/phone,
   change email with current-password confirmation, and change password. Login,
   register, and profile password fields include a show/hide toggle.
+- Email verification for self-registered customers and self-service email
+  changes: a 6-digit OTP (10-minute expiry, 5-attempt cap, 60-second resend
+  cool-down, 5 codes/hour cap) is stored hashed in `email_otp`; unverified
+  logins are redirected to `verify_otp.php`. Local development logs the OTP to
+  the terminal; AWS sends it through a separate `/send-otp` Lambda/API Gateway
+  route using Gmail SMTP.
 - Product image uploads with drag & drop and server-side validation.
 - Stock audit history (`inventory_transaction`) with date range, product, type, staff and text filters plus pagination, and low/out-of-stock indicators.
 - Responsive admin and outlet dashboards: the sidebar becomes an off-canvas drawer, cards/toolbars stack, and modals and bulk-add rows fit phone screens.
@@ -95,9 +101,11 @@ sudo /opt/lampp/lampp start
   < db/migrations/003_username_case_sensitive.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/004_pickup_schedule.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/005_email_verification.sql
 
-# Serve the app from the repository root
-/opt/lampp/bin/php -S localhost:8000
+# Serve the app from the repository root (local mode prints OTP emails to the terminal)
+APP_ENV=local MAIL_MODE=log /opt/lampp/bin/php -S localhost:8000
 ```
 
 Open <http://localhost:8000/index.php> for the storefront, or
@@ -112,6 +120,19 @@ email the customer. If `NOTIFY_API_URL` is unset the hook is skipped; a failed
 call is logged and never blocks or reverts the status update. Delivery orders
 are intentionally excluded for now. On AWS set it via Apache `SetEnv` (mod_php)
 or `env[NOTIFY_API_URL]` in the PHP-FPM pool config.
+
+Email verification OTP uses its own API Gateway route (`POST /send-otp`) and
+Lambda (`aws/send_otp_lambda.py`), keeping the pickup-notification Lambda
+contract unchanged. The Lambda requires `SMTP_USER`, `SMTP_APP_PASS`, and
+`OTP_API_SECRET`, and sends via Gmail SMTP port 465. On the app server set:
+
+- `APP_ENV=local MAIL_MODE=log` locally: OTP emails go to the PHP terminal log.
+- On AWS (default `APP_ENV=production`, `MAIL_MODE=lambda`): set `OTP_API_URL`
+  to the `/send-otp` API Gateway URL and `OTP_API_SECRET` to the same shared
+  secret configured on the Lambda. The PHP app sends it as `X-OTP-Secret`.
+- `MAIL_MODE=log` is refused unless `APP_ENV=local`, so production can never
+  leak codes into logs. If the Lambda call fails, registration still succeeds
+  and the verify page offers a resend.
 
 > `includes/db_connect.php` is tracked (it holds no secrets; config is
 > env-driven). `e_koperasi_db.sql` and `run_php.sh` are intentionally gitignored.
@@ -128,7 +149,7 @@ e_Koperasi/
 │   ├── inventory.css   # Shared inventory cards, filters, badges, stock tables
 │   ├── outlet.css      # Outlet dashboard only (loads after the shared files)
 │   ├── delivery.css    # Delivery dashboard styles
-│   ├── auth.css        # login.php, register.php, forgot_password.php (self-contained)
+│   ├── auth.css        # login/register/forgot-password/verify-otp pages (self-contained)
 │   ├── storefront.css  # Shared storefront header, catalog, cards, cart drawer
 │   ├── checkout.css    # Checkout + simulated payment
 │   ├── orders.css      # Customer order history
@@ -151,6 +172,8 @@ e_Koperasi/
 ├── includes/
 │   ├── db_connect.php        # DB connection + session_start() (tracked, env-driven)
 │   ├── csrf_helpers.php      # Shared CSRF token/field/validation helpers
+│   ├── otp_helpers.php       # DB-backed email OTP issue/verify + resend/attempt limits
+│   ├── mailer.php            # OTP mail transport (local log / AWS Lambda API)
 │   ├── upload_image.php      # Image validation, storage, and deletion
 │   ├── storefront_helpers.php # Outlet/catalog/stock/CSRF/audit helpers
 │   ├── order_queue_helpers.php # Active queue + order history queries with delivery fields
@@ -166,6 +189,9 @@ e_Koperasi/
 ├── login.php
 ├── forgot_password.php # Guest password reset (verify on-file details, set new password)
 ├── register.php
+├── verify_otp.php      # Enter/resend the 6-digit registration or email-change OTP
+├── aws/
+│   └── send_otp_lambda.py # Separate Lambda: secret header + Gmail SMTP OTP email
 ├── logout.php
 ├── admin_dashboard.php
 ├── outlet_dashboard.php
@@ -184,7 +210,8 @@ Main tables:
 
 | Table | Purpose |
 | :--- | :--- |
-| `user` | Accounts, roles, and outlet assignment |
+| `user` | Accounts, roles, outlet assignment, and `email_verified_at` |
+| `email_otp` | Hashed one-shot email verification OTPs (purpose, expiry, attempts, consumed time) |
 | `outlet` | Branch details and operating hours |
 | `category` | Product categories |
 | `product_group` | Variant families such as "Fanta" |
@@ -251,11 +278,27 @@ Admin inventory URLs:
   for all roles; otherwise Admin goes to `admin_dashboard.php`, Staff to
   `outlet_dashboard.php`, Delivery to `delivery_dashboard.php`, and Customer to
   `index.php`.
-- The login page links to `forgot_password.php`. There is no mail/SMTP setup, so
-  reset is self-service: the user enters the username, email, and phone number
-  on file; a matching row opens a 10-minute verified window to set a new
-  password. Wrong details give a generic error and repeated failures trigger a
-  short session cool-down. The user is not logged in after resetting.
+- `user.email_verified_at` is `NULL` for newly self-registered customers until
+  they enter the OTP on `verify_otp.php`; existing accounts and admin-created
+  Staff/Delivery/Admin accounts are verified. Changing email from `profile.php`
+  resets verification, logs the session out, and starts a new OTP verification.
+- `email_otp` rows store a `password_hash()` of the code, never the plaintext,
+  and expire after 10 minutes. Each account has one active code: issuing a new
+  one consumes older unused codes; 5 wrong guesses consume the code; resends are
+  limited to one per 60 seconds and 5 per hour. Verification/expiry/attempts are
+  checked with DB `NOW()` inside a transaction with `FOR UPDATE`.
+- OTP email transport is env-selected in `includes/mailer.php`. Local uses
+  `APP_ENV=local MAIL_MODE=log` (OTP printed to terminal log only); AWS uses
+  `MAIL_MODE=lambda` with `OTP_API_URL` + `OTP_API_SECRET` to call the separate
+  `/send-otp` Lambda (`aws/send_otp_lambda.py`). The Lambda verifies the
+  `X-OTP-Secret` header before sending through Gmail SMTP (`SMTP_USER`,
+  `SMTP_APP_PASS`). A send failure never rolls back the account; `verify_otp.php`
+  reports it and offers **Resend Code**.
+- The login page links to `forgot_password.php`. Password reset itself still
+  uses the on-file username/email/phone check and has no mail step: a matching
+  row opens a 10-minute verified window to set a new password. Wrong details
+  give a generic error and repeated failures trigger a short session cool-down.
+  The user is not logged in after resetting.
 
 ### Live order queue
 
@@ -367,7 +410,10 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l login.php
 /opt/lampp/bin/php -l forgot_password.php
 /opt/lampp/bin/php -l register.php
+/opt/lampp/bin/php -l verify_otp.php
 /opt/lampp/bin/php -l profile.php
+/opt/lampp/bin/php -l includes/otp_helpers.php
+/opt/lampp/bin/php -l includes/mailer.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
 /opt/lampp/bin/php -l includes/order_queue_helpers.php
 /opt/lampp/bin/php -l includes/order_token_helpers.php
@@ -405,6 +451,14 @@ performance table), as Staff (locked to the session outlet even if the URL
 passes another `outlet_id`), and confirm guest/Customer/Delivery callers are
 redirected. Exercise the period presets, a reversed custom range, a range over
 366 days (falls back to 30 days with a notice), and an empty period.
+
+For email verification, run locally with `APP_ENV=local MAIL_MODE=log` and read
+the 6-digit code from the terminal (or set `MAIL_MODE=lambda` with `OTP_API_URL`
+and `OTP_API_SECRET` to test the deployed Lambda). Register a new customer,
+confirm login is blocked before verification, try a wrong code (attempt count
+increments, locks after 5), try resend before 60 seconds (cooldown message),
+verify the correct code, then log in. Also check an expired code is rejected and
+that changing email from `profile.php` logs the user out and sends a fresh code.
 
 ## Known gotchas
 
