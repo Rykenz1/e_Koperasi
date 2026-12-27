@@ -175,7 +175,8 @@ e_Koperasi/
 │   ├── csrf_helpers.php      # Shared CSRF token/field/validation helpers
 │   ├── otp_helpers.php       # DB-backed email OTP issue/verify + resend/attempt limits
 │   ├── mailer.php            # OTP mail transport (local log / AWS Lambda API)
-│   ├── upload_image.php      # Image validation, storage, and deletion
+│   ├── upload_image.php      # Image validation, WebP conversion, storage, and deletion
+│   ├── s3_client.php         # Minimal SigV4 S3 client (PutObject/DeleteObject) for image storage
 │   ├── storefront_helpers.php # Outlet/catalog/stock/CSRF/audit helpers
 │   ├── order_queue_helpers.php # Active queue + order history queries with delivery fields
 │   ├── order_token_helpers.php # Per-outlet daily token allocation/formatting
@@ -377,10 +378,11 @@ Item dialog. Uploads are drag-and-drop or click-to-browse.
 
 | Piece | Location |
 | :--- | :--- |
-| Validation + storage | `includes/upload_image.php` (`save_product_image`, `delete_product_image`) |
+| Validation + storage | `includes/upload_image.php` (`save_product_image`, `delete_product_image`, `product_image_url`) |
+| S3 transport | `includes/s3_client.php` — SigV4 `PutObject`/`DeleteObject` over cURL (no Composer/SDK) |
 | Drag & drop UI | `js/upload.js` — any `[data-dropzone]` element becomes a drop target |
 | Styles | `.dropzone*` in `css/style.css`, `.item-thumb` in `css/inventory.css` |
-| Stored path | `product.image_url`, files land in `uploads/products/` |
+| Stored path | `product.image_url`: absolute asset URL when S3 is enabled, otherwise `uploads/products/<file>` on local disk |
 
 Rules enforced server-side: JPG/PNG/WEBP only (checked by content, not by the
 filename), 5 MB cap, and server-generated `prod_<uniqid>` filenames. New
@@ -393,9 +395,39 @@ stored byte-for-byte. Replacing a photo deletes the old file only after the new
 row commits. Existing JPG/PNG paths stay valid. `uploads/products/` also denies
 script execution via `.htaccess`.
 
-To move storage to S3 later, only `save_product_image()` and
-`delete_product_image()` need to change; the WebP conversion happens before
-storage.
+### S3 image storage
+
+Set `AWS_S3_BUCKET` on the app server (Apache `SetEnv` or PHP-FPM `env[...]`)
+to store validated uploads in S3 instead of `uploads/products/`; when it is
+unset, uploads stay on local disk (the XAMPP development default). Objects keep
+the same key layout as local disk (`uploads/products/<file>`), so:
+
+```bash
+aws s3 sync uploads/products/ s3://<bucket>/uploads/products/ --exclude ".htaccess"
+```
+
+Environment variables (see `includes/s3_client.php`):
+
+- `AWS_S3_BUCKET` — bucket name (enables S3 mode).
+- `AWS_REGION` (or `AWS_DEFAULT_REGION`) — bucket region (default `ap-southeast-1`).
+- `ASSET_BASE_URL` — public base URL mapped to the bucket root, e.g. a
+  CloudFront domain `https://dxxxx.cloudfront.net` (default
+  `https://<bucket>.s3.<region>.amazonaws.com`). The bucket (or CloudFront
+  origin) must serve `/uploads/products/*` publicly.
+- Credentials: the EC2/Elastic Beanstalk instance role (IMDSv2) is used when no
+  static keys are set; `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (and
+  `AWS_SESSION_TOKEN`) override, including for local testing.
+  `AWS_EC2_METADATA_DISABLED=true` skips the instance-profile lookup.
+- `AWS_S3_ENDPOINT` (and `AWS_S3_FORCE_PATH_STYLE=1`) — optional custom
+  S3-compatible endpoint for local testing (MinIO/LocalStack).
+
+New uploads store the absolute `ASSET_BASE_URL/uploads/products/<file>` URL in
+`product.image_url` / `product_group.image_url`. Legacy relative rows keep
+working because render-time reads go through `product_image_url()`, which maps
+`uploads/products/...` paths to `ASSET_BASE_URL` whenever S3 is enabled (the
+tracked `default.png` placeholder always stays local). Deletion accepts either
+form and removes the matching S3 object. The IAM role needs `s3:PutObject` and
+`s3:DeleteObject` on `arn:aws:s3:::<bucket>/uploads/products/*`.
 
 ## Verification
 

@@ -935,6 +935,9 @@ $res_groups = $conn->query("
 ");
 if ($res_groups) {
     while ($row = $res_groups->fetch_assoc()) {
+        if (!empty($row['image_url'])) {
+            $row['image_url'] = product_image_url($row['image_url']);
+        }
         $product_groups[] = $row;
     }
 }
@@ -1018,6 +1021,9 @@ if ($stmt_inv) {
     $stmt_inv->execute();
     $res_inv = $stmt_inv->get_result();
     while ($row = $res_inv->fetch_assoc()) {
+        if (!empty($row['image_url'])) {
+            $row['image_url'] = product_image_url($row['image_url']);
+        }
         $inventory_products[] = $row;
     }
     $stmt_inv->close();

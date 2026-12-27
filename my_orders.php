@@ -85,7 +85,7 @@ while ($row = $result->fetch_assoc()) {
     }
 
     $row['display_name'] = storefront_display_name($row);
-    $row['image_url']    = $row['image_url'] ?: PRODUCT_IMAGE_DEFAULT;
+    $row['image_url']    = product_image_url($row['image_url'] ?: PRODUCT_IMAGE_DEFAULT);
 
     $orders[$order_id]['items'][] = [
         'product_name' => $row['display_name'],

@@ -68,7 +68,8 @@
                 return;
             }
 
-            const image = typeof item.image === 'string' && item.image.indexOf('uploads/products/') === 0
+            const image = typeof item.image === 'string'
+                && (item.image.indexOf('uploads/products/') === 0 || /^https?:\/\//.test(item.image))
                 ? item.image
                 : DEFAULT_IMAGE;
 

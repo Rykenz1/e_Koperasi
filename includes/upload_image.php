@@ -1,7 +1,11 @@
 <?php
 // includes/upload_image.php
 // Shared product-image upload handling. Keeping it in one place means the
-// storage backend (local disk today, S3 later) only has to change here.
+// storage backend only has to change here: when AWS_S3_BUCKET is configured
+// (see includes/s3_client.php) validated images are stored in S3, otherwise
+// they stay on local disk under uploads/products/.
+
+require_once __DIR__ . '/s3_client.php';
 
 const PRODUCT_IMAGE_DIR          = __DIR__ . '/../uploads/products';
 const PRODUCT_IMAGE_URL_PREFIX   = 'uploads/products/';
@@ -127,6 +131,26 @@ function convert_product_image_to_webp(string $source_path): ?string
 }
 
 /**
+ * Resolve a stored product image value (S3/CDN URL or legacy relative path)
+ * to the URL the browser should load. The tracked placeholder stays local so
+ * the fallback image works even before anything is synced to S3.
+ */
+function product_image_url(?string $path): string
+{
+    $path = trim((string) $path);
+    if ($path === '' || $path === PRODUCT_IMAGE_DEFAULT) {
+        return PRODUCT_IMAGE_DEFAULT;
+    }
+    if (preg_match('#^https?://#i', $path)) {
+        return $path;
+    }
+    if (s3_is_configured()) {
+        return s3_public_url($path);
+    }
+    return $path;
+}
+
+/**
  * Validate and store an uploaded product image.
  *
  * @param array $file One entry from $_FILES, e.g. $_FILES['product_image'].
@@ -181,7 +205,9 @@ function save_product_image(array $file): array
         return ['ok' => false, 'path' => null, 'error' => 'The file is not a valid image.'];
     }
 
-    if (!is_dir(PRODUCT_IMAGE_DIR)
+    $use_s3 = s3_is_configured();
+    if (!$use_s3
+        && !is_dir(PRODUCT_IMAGE_DIR)
         && !mkdir(PRODUCT_IMAGE_DIR, 0775, true)
         && !is_dir(PRODUCT_IMAGE_DIR)) {
         return ['ok' => false, 'path' => null, 'error' => 'Server error: the upload folder is not writable.'];
@@ -199,6 +225,24 @@ function save_product_image(array $file): array
     // Server-generated name: no user input, no path traversal, no overwrite.
     $filename    = uniqid('prod_', true) . '.' . $extension;
     $destination = PRODUCT_IMAGE_DIR . '/' . $filename;
+
+    if ($use_s3) {
+        $key = PRODUCT_IMAGE_URL_PREFIX . $filename;
+        $source = $webp_tmp !== null ? $webp_tmp : $tmp_path;
+        $content_type = $webp_tmp !== null ? 'image/webp' : $mime;
+        $uploaded = s3_put_object($key, $source, $content_type);
+        if ($webp_tmp !== null) {
+            @unlink($webp_tmp);
+        }
+        if (!$uploaded) {
+            return ['ok' => false, 'path' => null, 'error' => 'Server error: the image could not be saved.'];
+        }
+        return [
+            'ok'    => true,
+            'path'  => s3_public_url($key),
+            'error' => null,
+        ];
+    }
 
     if ($webp_tmp !== null) {
         $saved = @rename($webp_tmp, $destination);
@@ -224,19 +268,41 @@ function save_product_image(array $file): array
 
 /**
  * Remove a stored product image. Silently ignores null, the placeholder,
- * and anything that resolves outside uploads/products/.
+ * and anything that does not map to an uploads/products/ file. Accepts both
+ * new absolute S3/CDN URLs and legacy relative paths.
  */
 function delete_product_image(?string $path): void
 {
-    if ($path === null || $path === PRODUCT_IMAGE_DEFAULT) {
+    if ($path === null) {
         return;
     }
-    if (!str_starts_with($path, PRODUCT_IMAGE_URL_PREFIX) || str_contains($path, '..')) {
+    $path = trim($path);
+    if ($path === '' || $path === PRODUCT_IMAGE_DEFAULT) {
         return;
     }
 
-    $filename = basename($path);
+    // Map an asset URL or relative key back to its uploads/products/<file> key.
+    $key = $path;
+    if (s3_is_configured()) {
+        $base = rtrim(s3_public_base_url(), '/') . '/';
+        if (str_starts_with($path, $base)) {
+            $key = substr($path, strlen($base));
+        }
+    }
+    if (preg_match('#^https?://[^/]+/(.+)$#i', $key, $m)) {
+        $key = $m[1];
+    }
+    if (!preg_match('#^uploads/products/[A-Za-z0-9._-]+$#', $key) || str_contains($key, '..')) {
+        return;
+    }
+
+    $filename = basename($key);
     if ($filename === '' || $filename === 'default.png') {
+        return;
+    }
+
+    if (s3_is_configured()) {
+        s3_delete_object($key);
         return;
     }
 

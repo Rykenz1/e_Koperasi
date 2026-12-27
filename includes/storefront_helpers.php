@@ -230,8 +230,8 @@ function storefront_catalog($conn, int $outlet_id): array
         $row['price']           = (float)$row['price'];
         $row['stock_quantity']  = intval($row['stock_quantity']);
         $row['reorder_level']   = intval($row['reorder_level']);
-        $row['image_url']       = $row['image_url'] ?: PRODUCT_IMAGE_DEFAULT;
-        $row['group_image_url'] = $row['group_image_url'] ?: PRODUCT_IMAGE_DEFAULT;
+        $row['image_url']       = product_image_url($row['image_url'] ?: PRODUCT_IMAGE_DEFAULT);
+        $row['group_image_url'] = product_image_url($row['group_image_url'] ?: PRODUCT_IMAGE_DEFAULT);
         $row['category_name']   = $row['group_category_name'] ?: ($row['category_name'] ?: 'Uncategorised');
         $row['category_id']     = $row['group_category_id'] !== null
             ? intval($row['group_category_id'])

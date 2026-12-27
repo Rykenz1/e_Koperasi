@@ -227,7 +227,7 @@ $stmt_items->execute();
 $result_items = $stmt_items->get_result();
 while ($item = $result_items->fetch_assoc()) {
     $item['display_name'] = storefront_display_name($item);
-    $item['image_url']    = $item['image_url'] ?: PRODUCT_IMAGE_DEFAULT;
+    $item['image_url']    = product_image_url($item['image_url'] ?: PRODUCT_IMAGE_DEFAULT);
     $order_items[]        = $item;
 }
 $stmt_items->close();

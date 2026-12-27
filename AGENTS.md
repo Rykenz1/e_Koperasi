@@ -35,6 +35,8 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l api/fetch_orders.php
 /opt/lampp/bin/php -l api/fetch_deliveries.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
+/opt/lampp/bin/php -l includes/upload_image.php
+/opt/lampp/bin/php -l includes/s3_client.php
 /opt/lampp/bin/php -l includes/order_queue_helpers.php
 /opt/lampp/bin/php -l includes/order_token_helpers.php
 /opt/lampp/bin/php -l includes/delivery_helpers.php
@@ -85,7 +87,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `profile.php` | Account/profile settings for all roles: details, email, password. Changing email resets `email_verified_at`, invalidates old OTPs, clears the login session, issues/sends a new OTP, and redirects to `verify_otp.php` |
 | `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config) |
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
-| `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, and deletion |
+| `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, deletion, and `product_image_url()` render-time URL resolution |
+| `includes/s3_client.php` | Dependency-free SigV4 S3 client (`s3_put_object`, `s3_delete_object`, `s3_public_url`) driven by `AWS_S3_BUCKET`/`AWS_REGION`/`ASSET_BASE_URL`; instance-role credentials via IMDSv2, or env keys |
 | `includes/storefront_helpers.php` | Outlet/catalog/stock/audit helpers; CSRF wrappers delegate to `csrf_helpers.php` |
 | `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines, token labels, and delivery fields |
 | `includes/order_token_helpers.php` | `allocate_order_token()` / `format_order_token()` for per-outlet daily tokens |
@@ -275,6 +278,14 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
   `CWEBP_PATH` overrides the binary, and if no encoder is found the validated
   original is stored. On Amazon Linux install `libwebp-tools` if `cwebp` is
   missing (`/usr/bin/cwebp` is checked). Existing JPG/PNG images stay valid.
+- Product images use S3 when `AWS_S3_BUCKET` is set (keys stay under
+  `uploads/products/`, public base is `ASSET_BASE_URL` or the bucket S3 URL;
+  credentials come from env keys or the EC2 instance role via IMDSv2). New
+  uploads store an absolute URL in `image_url`, while legacy relative rows are
+  mapped at render time with `product_image_url()`; `default.png` always stays
+  local. With `AWS_S3_BUCKET` unset everything falls back to local disk, so
+  local XAMPP development needs no AWS configuration. Sync existing files with
+  `aws s3 sync uploads/products/ s3://<bucket>/uploads/products/ --exclude ".htaccess"`.
 - `mysqldump --routines` fails on this local MariaDB (`mysql.proc` column mismatch).
   Use plain `mysqldump -uroot --single-transaction e_koperasi_db`.
 - `e_koperasi_db.sql` and `run_php.sh` are gitignored. `includes/db_connect.php` is

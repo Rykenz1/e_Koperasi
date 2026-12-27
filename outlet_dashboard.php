@@ -793,6 +793,9 @@ while ($row = $res_prod->fetch_assoc()) {
     } elseif (intval($row['stock_quantity']) <= intval($row['reorder_level'])) {
         $low_stock_count++;
     }
+    if (!empty($row['image_url'])) {
+        $row['image_url'] = product_image_url($row['image_url']);
+    }
     $products[] = $row;
 }
 $stmt_prod->close();
