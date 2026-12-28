@@ -942,6 +942,42 @@ if ($res_groups) {
     }
 }
 
+// 3b3. Image targets for the admin "Bulk images" uploader. Includes every
+//      master product and every group, regardless of the active filters.
+$image_targets = [];
+$res_img_products = $conn->query("
+    SELECT product_id, product_name, variant_name, image_url
+    FROM product
+    ORDER BY product_name ASC
+");
+if ($res_img_products) {
+    while ($row = $res_img_products->fetch_assoc()) {
+        $raw = $row['image_url'] ?? null;
+        $image_targets[] = [
+            'key'       => 'product:' . intval($row['product_id']),
+            'type'      => 'product',
+            'id'        => intval($row['product_id']),
+            'name'      => $row['product_name'],
+            'variant'   => $row['variant_name'] ?? '',
+            'has_image' => is_string($raw) && trim($raw) !== '' && $raw !== PRODUCT_IMAGE_DEFAULT,
+        ];
+    }
+}
+$res_img_groups = $conn->query("SELECT group_id, group_name, image_url FROM product_group ORDER BY group_name ASC");
+if ($res_img_groups) {
+    while ($row = $res_img_groups->fetch_assoc()) {
+        $raw = $row['image_url'] ?? null;
+        $image_targets[] = [
+            'key'       => 'group:' . intval($row['group_id']),
+            'type'      => 'group',
+            'id'        => intval($row['group_id']),
+            'name'      => $row['group_name'],
+            'variant'   => '',
+            'has_image' => is_string($raw) && trim($raw) !== '' && $raw !== PRODUCT_IMAGE_DEFAULT,
+        ];
+    }
+}
+
 // 3c. Inventory filters. A non-zero outlet_id switches to branch-scoped inventory.
 $filter_category = isset($_GET['category_id']) ? intval($_GET['category_id']) : 0;
 $filter_outlet   = isset($_GET['outlet_id']) ? intval($_GET['outlet_id']) : 0;
@@ -1235,11 +1271,18 @@ if ($res_staffs) {
                     <h1 class="page-title" style="margin-bottom: 0;">
                         Inventories<?php echo $current_outlet ? ' &mdash; ' . htmlspecialchars($current_outlet['outlet_name']) : ''; ?>
                     </h1>
-                    <?php if ($is_branch_scope): ?>
-                        <a class="btn-outline" href="<?php echo htmlspecialchars($filter_url(['outlet_id' => null])); ?>">
-                            View all branches
-                        </a>
-                    <?php endif; ?>
+                    <div class="inventory-header-actions">
+                        <?php if (!$is_branch_scope): ?>
+                            <button type="button" class="btn-outline" onclick="openBulkImagesModal()">
+                                Bulk images
+                            </button>
+                        <?php endif; ?>
+                        <?php if ($is_branch_scope): ?>
+                            <a class="btn-outline" href="<?php echo htmlspecialchars($filter_url(['outlet_id' => null])); ?>">
+                                View all branches
+                            </a>
+                        <?php endif; ?>
+                    </div>
                 </div>
 
                 <div class="stats-bar">
@@ -1802,6 +1845,50 @@ if ($res_staffs) {
         </div>
     </div>
 
+    <!-- MODAL: BULK PRODUCT IMAGES -->
+    <div class="modal-overlay" id="bulkImagesModal">
+        <div class="modal-box modal-box-images">
+            <div class="modal-header">
+                <h2>Bulk Product Images</h2>
+                <button class="close-modal" onclick="closeModal('bulkImagesModal')">&times;</button>
+            </div>
+            <input type="hidden" id="bulkImagesCsrf"
+                   value="<?php echo htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8'); ?>">
+            <div class="bulk-images-body">
+                <div class="bulk-hint">
+                    Drop or choose images named after a product or group, e.g.
+                    <code>Fanta Orange.jpg</code>, <code>Fanta.png</code> (group image), or
+                    <code>id-12.jpg</code> for a specific product.
+                    JPG, PNG or WEBP &middot; max 5 MB each.
+                </div>
+                <div class="bulk-images-picker" id="bulkImagesPicker" tabindex="0" role="button"
+                     aria-label="Drop images here or click to browse">
+                    <input type="file" id="bulkImagesInput"
+                           accept="image/jpeg,image/png,image/webp" multiple hidden>
+                    <span>Drop images here or click to browse</span>
+                </div>
+                <label class="bulk-images-overwrite">
+                    <input type="checkbox" id="bulkImagesOverwrite">
+                    Replace images that already exist
+                </label>
+                <div id="bulkImagesError" class="alert alert-error bulk-error" hidden role="alert"></div>
+                <div class="bulk-images-list" id="bulkImagesList"></div>
+                <div id="bulkImagesSummary" class="bulk-images-summary" hidden></div>
+            </div>
+            <div class="bulk-footer">
+                <small class="form-hint">
+                    Each file is uploaded on its own, so one failure does not stop the rest.
+                </small>
+                <div class="bulk-actions">
+                    <button type="button" class="bulk-cancel" onclick="closeModal('bulkImagesModal')">Close</button>
+                    <button type="button" class="bulk-cancel" id="bulkImagesClearBtn">Clear</button>
+                    <button type="button" class="bulk-cancel" id="bulkImagesReloadBtn" hidden>Reload inventory</button>
+                    <button type="button" class="btn-submit" id="bulkImagesUploadBtn" disabled>Upload</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- MODAL 6: PER-BRANCH STOCK BREAKDOWN -->
     <div class="modal-overlay" id="branchStockModal">
         <div class="modal-box modal-box-wide">
@@ -1938,6 +2025,7 @@ if ($res_staffs) {
         window.BRANCH_STOCK = <?php echo json_encode($inventory_by_product, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         window.PRODUCT_GROUPS = <?php echo json_encode($product_groups, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
         window.CATEGORIES = <?php echo json_encode($categories, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+        window.IMAGE_TARGETS = <?php echo json_encode($image_targets, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
     </script>
     <script src="js/main.js"></script>
     <script src="js/upload.js"></script>

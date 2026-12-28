@@ -847,6 +847,254 @@
     display: none !important;
 }
 
+/* --- Admin bulk product images ------------------------------------------- */
+.inventory-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.modal-box-images {
+    max-width: 780px;
+    max-height: calc(100vh - 40px);
+    max-height: calc(100dvh - 40px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.modal-box-images .modal-header {
+    flex-shrink: 0;
+}
+
+.bulk-images-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.modal-box-images .bulk-hint {
+    margin-bottom: 12px;
+}
+
+.modal-box-images code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #EEF2F7;
+    font-size: 12px;
+}
+
+.bulk-images-picker {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 88px;
+    padding: 16px;
+    border: 1.5px dashed #94A3B8;
+    border-radius: 10px;
+    background: var(--card-blue);
+    color: var(--text-muted);
+    font-size: 14px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s;
+}
+
+.bulk-images-picker:hover,
+.bulk-images-picker:focus-visible {
+    border-color: var(--primary-blue);
+    background: #F8FBFF;
+}
+
+.bulk-images-picker.dragover {
+    border-color: var(--primary-blue);
+    background: var(--light-blue-bg);
+}
+
+.bulk-images-picker.is-busy {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.bulk-images-overwrite {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 4px;
+    font-size: 13px;
+    color: var(--text-dark);
+    cursor: pointer;
+}
+
+.bulk-images-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.bulk-images-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid #E2E8F0;
+    border-radius: 8px;
+    background: var(--white);
+}
+
+.bulk-images-thumb {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 6px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #EEF2F7;
+    color: var(--text-muted);
+    font-weight: 700;
+}
+
+.bulk-images-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.bulk-images-info {
+    flex: 1 1 180px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.bulk-images-name {
+    font-size: 13px;
+    color: var(--text-dark);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bulk-images-status {
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-muted);
+}
+
+.bulk-images-status.status-ready { color: #166534; }
+.bulk-images-status.status-uploading { color: var(--primary-blue); font-weight: 600; }
+.bulk-images-status.status-uploaded { color: #166534; font-weight: 600; }
+.bulk-images-status.status-skip-existing { color: #B45309; }
+.bulk-images-status.status-ambiguous { color: #B45309; }
+.bulk-images-status.status-unmatched { color: #B91C1C; }
+.bulk-images-status.status-invalid { color: #B91C1C; }
+.bulk-images-status.status-error { color: #B91C1C; font-weight: 600; }
+
+.bulk-images-combobox {
+    flex: 0 1 240px;
+    min-width: 170px;
+    max-width: 280px;
+}
+
+.bulk-images-combo-input {
+    width: 100%;
+    padding: 8px 28px 8px 10px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--text-dark);
+    font-size: 13px;
+}
+
+.bulk-images-combo-input:focus {
+    outline: none;
+    border-color: var(--primary-blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+}
+
+.bulk-images-combo-input:disabled {
+    background: #F8FAFC;
+    color: var(--text-muted);
+}
+
+.bulk-images-combobox .combobox-panel {
+    width: 100%;
+    min-width: 260px;
+    max-height: 220px;
+    right: auto;
+}
+
+.bulk-images-combobox .catalog-option-main,
+.bulk-images-combobox .catalog-option-name {
+    min-width: 0;
+}
+
+.bulk-images-combobox .catalog-option-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.bulk-images-remove {
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 6px;
+    background: #F1F5F9;
+    color: #64748B;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.bulk-images-remove:hover:not(:disabled) {
+    background: #FEE2E2;
+    color: #B91C1C;
+}
+
+.bulk-images-remove:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.bulk-images-summary {
+    flex-shrink: 0;
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    background: #ECFDF5;
+    color: #166534;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.bulk-images-summary.is-error {
+    background: #FEF2F2;
+    color: #B91C1C;
+}
+
+.modal-box-images .bulk-footer {
+    flex-shrink: 0;
+}
+
+.modal-box-images .bulk-actions {
+    flex-wrap: wrap;
+}
+
+.modal-box-images .bulk-actions > button {
+    flex: 1 1 auto;
+}
+
 /* ==========================================================================
    Responsive inventory UI
    <=700px: modals fit the viewport and bulk rows stack into full-width fields.
@@ -930,6 +1178,43 @@
 
     .bulk-actions {
         gap: 10px;
+    }
+
+    .modal-box-images {
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
+    }
+
+    .bulk-images-row {
+        flex-wrap: wrap;
+    }
+
+    .bulk-images-thumb {
+        order: 1;
+    }
+
+    .bulk-images-info {
+        order: 2;
+        flex: 1 1 calc(100% - 100px);
+    }
+
+    .bulk-images-remove {
+        order: 3;
+    }
+
+    .bulk-images-combobox {
+        order: 4;
+        flex: 1 1 100%;
+        max-width: none;
+    }
+
+    .bulk-images-combobox .combobox-panel {
+        min-width: 0;
+        right: 0;
+    }
+
+    .modal-box-images .bulk-actions > button {
+        flex: 1 1 calc(50% - 10px);
     }
 }
 

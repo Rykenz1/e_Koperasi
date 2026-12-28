@@ -502,3 +502,696 @@ function escapeHtml(value) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
 }
+// --- BULK PRODUCT IMAGES ---------------------------------------------------
+
+const BULK_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const BULK_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+
+let bulkImageRows = [];
+let bulkImagesBusy = false;
+let bulkImageComboSeq = 0;
+let bulkImageIndexCache = null;
+let bulkImageTargetMap = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+    const modal = document.getElementById('bulkImagesModal');
+    if (!modal) return;
+
+    const input = document.getElementById('bulkImagesInput');
+    const picker = document.getElementById('bulkImagesPicker');
+    const overwrite = document.getElementById('bulkImagesOverwrite');
+    const clearBtn = document.getElementById('bulkImagesClearBtn');
+    const uploadBtn = document.getElementById('bulkImagesUploadBtn');
+    const reloadBtn = document.getElementById('bulkImagesReloadBtn');
+
+    picker.addEventListener('click', event => {
+        if (event.target === input || bulkImagesBusy) return;
+        input.click();
+    });
+    picker.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!bulkImagesBusy) input.click();
+    });
+
+    ['dragenter', 'dragover'].forEach(type => {
+        picker.addEventListener(type, event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!bulkImagesBusy) picker.classList.add('dragover');
+        });
+    });
+    picker.addEventListener('dragleave', event => {
+        event.preventDefault();
+        if (event.relatedTarget && picker.contains(event.relatedTarget)) return;
+        picker.classList.remove('dragover');
+    });
+    picker.addEventListener('drop', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        picker.classList.remove('dragover');
+        if (bulkImagesBusy) return;
+        const files = event.dataTransfer && event.dataTransfer.files;
+        if (files && files.length) addBulkImageFiles(files);
+    });
+
+    input.addEventListener('change', () => {
+        if (input.files && input.files.length) addBulkImageFiles(input.files);
+        input.value = '';
+    });
+
+    overwrite.addEventListener('change', () => {
+        if (bulkImagesBusy) return;
+        bulkImageRows.forEach(row => {
+            refreshBulkImageRowState(row);
+            updateBulkImageRowUI(row);
+        });
+        hideBulkImagesSummary();
+        hideBulkImagesError();
+        updateBulkImagesControls();
+    });
+
+    clearBtn.addEventListener('click', () => {
+        if (bulkImagesBusy) return;
+        resetBulkImages(true);
+    });
+
+    uploadBtn.addEventListener('click', uploadBulkImages);
+    reloadBtn.addEventListener('click', () => window.location.reload());
+});
+
+function normalizeBulkImageKey(value) {
+    return String(value || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+}
+
+function bulkImageTargets() {
+    return window.IMAGE_TARGETS || [];
+}
+
+function getBulkImageTargetMap() {
+    if (!bulkImageTargetMap) {
+        bulkImageTargetMap = new Map();
+        bulkImageTargets().forEach(target => bulkImageTargetMap.set(target.key, target));
+    }
+    return bulkImageTargetMap;
+}
+
+function getBulkImageIndex() {
+    if (!bulkImageIndexCache) {
+        bulkImageIndexCache = bulkImageTargets().map(target => ({
+            target: target,
+            nameKey: normalizeBulkImageKey(target.name),
+            variantKey: target.variant ? normalizeBulkImageKey(target.variant) : ''
+        }));
+    }
+    return bulkImageIndexCache;
+}
+
+function findBulkImageTarget(key) {
+    return key ? (getBulkImageTargetMap().get(key) || null) : null;
+}
+
+function matchBulkImageTarget(fileName) {
+    const base = String(fileName || '').replace(/\.[^.]+$/, '').trim();
+
+    // Explicit overrides: id-12 / product-12 for a product, group-3 for a group.
+    let match = base.match(/^(?:id|product)[-_ ]?(\d+)$/i);
+    if (match) {
+        const key = 'product:' + parseInt(match[1], 10);
+        if (findBulkImageTarget(key)) {
+            return { key: key, state: 'matched', message: 'Matched by product ID' };
+        }
+        return { key: '', state: 'none', message: 'No product with that ID' };
+    }
+    match = base.match(/^(?:group|gid)[-_ ]?(\d+)$/i);
+    if (match) {
+        const key = 'group:' + parseInt(match[1], 10);
+        if (findBulkImageTarget(key)) {
+            return { key: key, state: 'matched', message: 'Matched by group ID' };
+        }
+        return { key: '', state: 'none', message: 'No product group with that ID' };
+    }
+
+    const needle = normalizeBulkImageKey(base);
+    if (!needle) {
+        return { key: '', state: 'none', message: 'No matching product or group' };
+    }
+
+    const matches = [];
+    getBulkImageIndex().forEach(entry => {
+        const hit = entry.target.type === 'group'
+            ? entry.nameKey === needle
+            : (entry.nameKey === needle || (entry.variantKey && entry.variantKey === needle));
+        if (hit) matches.push(entry.target);
+    });
+
+    if (matches.length === 1) {
+        return { key: matches[0].key, state: 'matched', message: 'Matched by filename' };
+    }
+    if (matches.length > 1) {
+        const names = matches.slice(0, 3).map(target =>
+            (target.type === 'group' ? 'Group: ' : '') + target.name);
+        const suffix = matches.length > 3 ? ' (+' + (matches.length - 3) + ' more)' : '';
+        return {
+            key: '',
+            state: 'ambiguous',
+            message: 'Multiple matches: ' + names.join(', ') + suffix + ' \u2014 choose one'
+        };
+    }
+    return { key: '', state: 'none', message: 'No matching product or group' };
+}
+
+function addBulkImageFiles(fileList) {
+    hideBulkImagesError();
+    hideBulkImagesSummary();
+    document.getElementById('bulkImagesReloadBtn').hidden = true;
+
+    Array.from(fileList).forEach(file => {
+        const lower = file.name.toLowerCase();
+        const extOk = /\.(jpe?g|png|webp)$/.test(lower);
+        const typeOk = BULK_IMAGE_TYPES.includes(file.type) || (file.type === '' && extOk);
+        const objectUrl = typeOk ? URL.createObjectURL(file) : null;
+
+        const row = {
+            file: file,
+            objectUrl: objectUrl,
+            targetKey: '',
+            matchState: 'none',
+            matchMessage: '',
+            invalidReason: '',
+            status: 'unmatched',
+            message: '',
+            el: null,
+            input: null,
+            statusEl: null,
+            removeEl: null
+        };
+
+        if (!typeOk) {
+            row.invalidReason = 'Only JPG, PNG or WEBP images are allowed.';
+        } else if (file.size > BULK_IMAGE_MAX_BYTES) {
+            row.invalidReason = 'Image must be 5 MB or smaller.';
+        }
+
+        if (!row.invalidReason) {
+            const found = matchBulkImageTarget(file.name);
+            row.targetKey = found.key;
+            row.matchState = found.state;
+            row.matchMessage = found.message;
+        }
+
+        refreshBulkImageRowState(row);
+        buildBulkImageRowElement(row);
+        bulkImageRows.push(row);
+        document.getElementById('bulkImagesList').appendChild(row.el);
+        updateBulkImageRowUI(row);
+    });
+
+    updateBulkImagesControls();
+}
+
+function refreshBulkImageRowState(row) {
+    if (row.status === 'uploaded' || row.status === 'uploading') return;
+    if (row.invalidReason) {
+        row.status = 'invalid';
+        row.message = row.invalidReason;
+        return;
+    }
+    const target = findBulkImageTarget(row.targetKey);
+    if (!target) {
+        row.status = row.matchState === 'ambiguous' ? 'ambiguous' : 'unmatched';
+        row.message = row.matchMessage || 'No matching product or group';
+        return;
+    }
+    const overwrite = document.getElementById('bulkImagesOverwrite').checked;
+    if (target.has_image && !overwrite) {
+        row.status = 'skip-existing';
+        row.message = 'Skipped \u2014 target already has an image';
+        return;
+    }
+    row.status = 'ready';
+    row.message = target.has_image ? 'Ready \u2014 will replace existing image' : 'Ready to upload';
+}
+
+function buildBulkImageCombobox(row) {
+    const combo = document.createElement('div');
+    combo.className = 'combobox bulk-images-combobox';
+
+    const field = document.createElement('div');
+    field.className = 'combobox-field';
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'combobox-input bulk-images-combo-input';
+    input.placeholder = 'Search product or group';
+    input.autocomplete = 'off';
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-label', 'Target for ' + row.file.name);
+
+    const panel = document.createElement('div');
+    panel.className = 'combobox-panel';
+    panel.hidden = true;
+    bulkImageComboSeq++;
+    panel.id = 'bulkImagePanel-' + bulkImageComboSeq;
+    input.setAttribute('aria-controls', panel.id);
+
+    const optionsBox = document.createElement('div');
+    optionsBox.className = 'combobox-options';
+    optionsBox.id = panel.id + '-options';
+    optionsBox.setAttribute('role', 'listbox');
+    optionsBox.setAttribute('aria-label', 'Products and product groups');
+    panel.appendChild(optionsBox);
+
+    const chevron = document.createElement('span');
+    chevron.className = 'combobox-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.innerHTML = '&#9662;';
+
+    field.appendChild(input);
+    field.appendChild(chevron);
+    combo.appendChild(field);
+    combo.appendChild(panel);
+
+    const initialTarget = findBulkImageTarget(row.targetKey);
+    if (initialTarget) input.value = initialTarget.name;
+
+    const MAX_OPTIONS = 50;
+    let activeIndex = -1;
+    let optionRows = [];
+
+    function matches(target, query) {
+        const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        if (!terms.length) return true;
+        const haystack = [
+            target.name,
+            target.variant || '',
+            target.type === 'group' ? 'product group shared image' : 'product standalone'
+        ].join(' ').toLowerCase();
+        return terms.every(term => haystack.indexOf(term) !== -1);
+    }
+
+    function setActive(index, scroll) {
+        optionRows.forEach(option => option.button.classList.remove('is-active'));
+        activeIndex = index;
+        const option = optionRows[activeIndex];
+        if (!option) return;
+        option.button.classList.add('is-active');
+        if (scroll) option.button.scrollIntoView({ block: 'nearest' });
+    }
+
+    function closePanel() {
+        panel.hidden = true;
+        panel.classList.remove('drop-up');
+        input.setAttribute('aria-expanded', 'false');
+        activeIndex = -1;
+    }
+
+    function positionPanel() {
+        panel.classList.remove('drop-up');
+        const scrollBox = combo.closest('.bulk-images-body');
+        const bounds = (scrollBox || document.getElementById('bulkImagesModal')).getBoundingClientRect();
+        const rect = panel.getBoundingClientRect();
+        const roomAbove = rect.top - bounds.top;
+        panel.classList.toggle('drop-up', rect.bottom > bounds.bottom && roomAbove > rect.height);
+    }
+
+    function applyTargetChange() {
+        if (bulkImagesBusy) return;
+        refreshBulkImageRowState(row);
+        updateBulkImageRowUI(row);
+        hideBulkImagesError();
+        hideBulkImagesSummary();
+        document.getElementById('bulkImagesReloadBtn').hidden = true;
+        updateBulkImagesControls();
+    }
+
+    function selectTarget(target) {
+        input.value = target.name;
+        row.targetKey = target.key;
+        row.matchState = 'matched';
+        row.matchMessage = 'Selected from the list';
+        closePanel();
+        applyTargetChange();
+    }
+
+    function renderOptions(query) {
+        optionsBox.textContent = '';
+        optionRows = [];
+        activeIndex = -1;
+
+        const found = bulkImageTargets().filter(target => matches(target, query));
+        if (!found.length) {
+            const empty = document.createElement('div');
+            empty.className = 'combobox-empty';
+            empty.textContent = 'No product or group matches this search.';
+            optionsBox.appendChild(empty);
+            return;
+        }
+
+        found.slice(0, MAX_OPTIONS).forEach(target => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'combobox-option catalog-option';
+            button.setAttribute('role', 'option');
+
+            const main = document.createElement('span');
+            main.className = 'catalog-option-main';
+            const name = document.createElement('span');
+            name.className = 'catalog-option-name';
+            name.textContent = target.name;
+            const state = document.createElement('span');
+            state.className = 'catalog-option-price';
+            state.textContent = target.has_image ? 'Has image' : 'No image';
+            main.appendChild(name);
+            main.appendChild(state);
+            button.appendChild(main);
+
+            const meta = document.createElement('span');
+            meta.className = 'catalog-option-meta';
+            meta.textContent = target.type === 'group'
+                ? 'Product group \u00b7 shared group image'
+                : (target.variant ? 'Product \u00b7 Variant: ' + target.variant : 'Standalone product');
+            button.appendChild(meta);
+
+            // Prevent the input from blurring before the click registers.
+            button.addEventListener('mousedown', event => event.preventDefault());
+            button.addEventListener('click', () => selectTarget(target));
+
+            optionsBox.appendChild(button);
+            optionRows.push({ target: target, button: button });
+        });
+
+        if (found.length > MAX_OPTIONS) {
+            const more = document.createElement('div');
+            more.className = 'catalog-option-more';
+            more.textContent = 'Showing ' + MAX_OPTIONS + ' of ' + found.length +
+                ' \u2014 keep typing to narrow.';
+            optionsBox.appendChild(more);
+        }
+    }
+
+    function openPanel() {
+        if (bulkImagesBusy || row.invalidReason || row.status === 'uploaded') return;
+        renderOptions(input.value);
+        panel.hidden = false;
+        input.setAttribute('aria-expanded', 'true');
+        positionPanel();
+    }
+
+    input.addEventListener('focus', openPanel);
+    input.addEventListener('click', () => {
+        if (panel.hidden) openPanel();
+    });
+
+    input.addEventListener('input', () => {
+        if (bulkImagesBusy || row.status === 'uploaded') return;
+        // A typed value is no longer a confirmed selection until picked.
+        row.targetKey = '';
+        row.matchState = 'none';
+        row.matchMessage = 'Choose a target from the list or remove this file';
+        applyTargetChange();
+        openPanel();
+    });
+
+    input.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (panel.hidden) openPanel();
+            if (!optionRows.length) return;
+            const delta = event.key === 'ArrowDown' ? 1 : -1;
+            const next = activeIndex === -1
+                ? (delta === 1 ? 0 : optionRows.length - 1)
+                : (activeIndex + delta + optionRows.length) % optionRows.length;
+            setActive(next, true);
+        } else if (event.key === 'Enter') {
+            if (!panel.hidden) {
+                event.preventDefault();
+                if (optionRows[activeIndex]) selectTarget(optionRows[activeIndex].target);
+            }
+        } else if (event.key === 'Escape' && !panel.hidden) {
+            event.preventDefault();
+            closePanel();
+        }
+    });
+
+    input.addEventListener('blur', () => {
+        window.setTimeout(() => {
+            if (!combo.contains(document.activeElement)) closePanel();
+        }, 0);
+    });
+
+    document.addEventListener('click', event => {
+        if (!combo.contains(event.target)) closePanel();
+    });
+
+    return { combo: combo, input: input, panel: panel };
+}
+
+function buildBulkImageRowElement(row) {
+    const el = document.createElement('div');
+    el.className = 'bulk-images-row';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'bulk-images-thumb';
+    if (row.objectUrl) {
+        const img = document.createElement('img');
+        img.src = row.objectUrl;
+        img.alt = '';
+        thumb.appendChild(img);
+    } else {
+        const placeholder = document.createElement('span');
+        placeholder.textContent = '?';
+        placeholder.setAttribute('aria-hidden', 'true');
+        thumb.appendChild(placeholder);
+    }
+
+    const info = document.createElement('div');
+    info.className = 'bulk-images-info';
+    const name = document.createElement('strong');
+    name.className = 'bulk-images-name';
+    name.textContent = row.file.name;
+    name.title = row.file.name;
+    const status = document.createElement('span');
+    status.className = 'bulk-images-status';
+    info.appendChild(name);
+    info.appendChild(status);
+
+    const picker = buildBulkImageCombobox(row);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'bulk-images-remove';
+    remove.setAttribute('aria-label', 'Remove ' + row.file.name);
+    remove.title = 'Remove this file';
+    remove.innerHTML = '&times;';
+    remove.addEventListener('click', () => {
+        if (bulkImagesBusy) return;
+        removeBulkImageRow(row);
+    });
+
+    el.appendChild(thumb);
+    el.appendChild(info);
+    el.appendChild(picker.combo);
+    el.appendChild(remove);
+
+    row.el = el;
+    row.input = picker.input;
+    row.panel = picker.panel;
+    row.combo = picker.combo;
+    row.statusEl = status;
+    row.removeEl = remove;
+}
+
+function updateBulkImageRowUI(row) {
+    if (!row.el) return;
+    if (row.statusEl) {
+        row.statusEl.textContent = row.message;
+        row.statusEl.className = 'bulk-images-status status-' + row.status;
+    }
+    const locked = bulkImagesBusy || row.status === 'uploaded';
+    if (row.input) {
+        row.input.disabled = locked || !!row.invalidReason || row.status === 'uploading';
+    }
+    if (row.removeEl) {
+        row.removeEl.disabled = bulkImagesBusy || row.status === 'uploading';
+    }
+    row.el.dataset.status = row.status;
+}
+
+function removeBulkImageRow(row) {
+    if (row.objectUrl) URL.revokeObjectURL(row.objectUrl);
+    if (row.el && row.el.parentNode) row.el.parentNode.removeChild(row.el);
+    bulkImageRows = bulkImageRows.filter(item => item !== row);
+    hideBulkImagesError();
+    hideBulkImagesSummary();
+    document.getElementById('bulkImagesReloadBtn').hidden = true;
+    updateBulkImagesControls();
+}
+
+function resetBulkImages(resetOverwrite) {
+    bulkImageRows.forEach(row => {
+        if (row.objectUrl) URL.revokeObjectURL(row.objectUrl);
+    });
+    bulkImageRows = [];
+    const list = document.getElementById('bulkImagesList');
+    if (list) list.textContent = '';
+    if (resetOverwrite) {
+        const overwrite = document.getElementById('bulkImagesOverwrite');
+        if (overwrite) overwrite.checked = false;
+    }
+    hideBulkImagesError();
+    hideBulkImagesSummary();
+    const reload = document.getElementById('bulkImagesReloadBtn');
+    if (reload) reload.hidden = true;
+    updateBulkImagesControls();
+}
+
+function updateBulkImagesControls() {
+    const uploadBtn = document.getElementById('bulkImagesUploadBtn');
+    const clearBtn = document.getElementById('bulkImagesClearBtn');
+    const input = document.getElementById('bulkImagesInput');
+    const overwrite = document.getElementById('bulkImagesOverwrite');
+    const picker = document.getElementById('bulkImagesPicker');
+    if (!uploadBtn) return;
+
+    const uploadable = bulkImageRows.filter(row =>
+        row.status === 'ready' || row.status === 'error').length;
+
+    uploadBtn.disabled = bulkImagesBusy || uploadable === 0;
+    if (bulkImagesBusy) {
+        uploadBtn.textContent = 'Uploading\u2026';
+    } else if (uploadable > 0) {
+        uploadBtn.textContent = 'Upload ' + uploadable + ' image' + (uploadable === 1 ? '' : 's');
+    } else {
+        uploadBtn.textContent = 'Upload';
+    }
+    clearBtn.disabled = bulkImagesBusy || bulkImageRows.length === 0;
+    input.disabled = bulkImagesBusy;
+    overwrite.disabled = bulkImagesBusy;
+    picker.classList.toggle('is-busy', bulkImagesBusy);
+    bulkImageRows.forEach(updateBulkImageRowUI);
+}
+
+function showBulkImagesError(message) {
+    const box = document.getElementById('bulkImagesError');
+    if (!box) return;
+    box.textContent = message;
+    box.hidden = false;
+}
+
+function hideBulkImagesError() {
+    const box = document.getElementById('bulkImagesError');
+    if (!box || box.hidden) return;
+    box.textContent = '';
+    box.hidden = true;
+}
+
+function showBulkImagesSummary(message, isError) {
+    const box = document.getElementById('bulkImagesSummary');
+    if (!box) return;
+    box.textContent = message;
+    box.className = 'bulk-images-summary' + (isError ? ' is-error' : '');
+    box.hidden = false;
+}
+
+function hideBulkImagesSummary() {
+    const box = document.getElementById('bulkImagesSummary');
+    if (!box || box.hidden) return;
+    box.textContent = '';
+    box.hidden = true;
+}
+
+async function uploadBulkImages() {
+    if (bulkImagesBusy) return;
+    hideBulkImagesError();
+    hideBulkImagesSummary();
+
+    const candidates = bulkImageRows.filter(row =>
+        row.status === 'ready' || row.status === 'error');
+    if (!candidates.length) {
+        showBulkImagesError('Choose a matching product for at least one image before uploading.');
+        return;
+    }
+
+    const csrf = document.getElementById('bulkImagesCsrf').value;
+    const overwriteBox = document.getElementById('bulkImagesOverwrite');
+    bulkImagesBusy = true;
+    document.getElementById('bulkImagesReloadBtn').hidden = true;
+    updateBulkImagesControls();
+
+    for (const row of candidates) {
+        const target = findBulkImageTarget(row.targetKey);
+        if (!target) continue;
+
+        if (target.has_image && !overwriteBox.checked) {
+            refreshBulkImageRowState(row);
+            updateBulkImageRowUI(row);
+            continue;
+        }
+
+        row.status = 'uploading';
+        row.message = 'Uploading\u2026';
+        updateBulkImageRowUI(row);
+
+        try {
+            const body = new FormData();
+            body.append('csrf_token', csrf);
+            body.append('target_type', target.type);
+            body.append('target_id', String(target.id));
+            body.append('overwrite', (target.has_image && overwriteBox.checked) ? '1' : '0');
+            body.append('image', row.file, row.file.name);
+
+            const response = await fetch('api/upload_product_image.php', {
+                method: 'POST',
+                body: body,
+                credentials: 'same-origin',
+                headers: { 'Accept': 'application/json' }
+            });
+
+            let data = null;
+            try {
+                data = await response.json();
+            } catch (ignored) {
+                data = null;
+            }
+
+            if (!response.ok || !data || !data.ok) {
+                throw new Error((data && data.error) || ('Upload failed (HTTP ' + response.status + ')'));
+            }
+
+            target.has_image = true;
+            row.status = 'uploaded';
+            row.message = 'Uploaded';
+        } catch (error) {
+            row.status = 'error';
+            row.message = (error && error.message) ? error.message : 'Upload failed';
+        }
+        updateBulkImageRowUI(row);
+    }
+
+    bulkImagesBusy = false;
+    updateBulkImagesControls();
+
+    const uploaded = bulkImageRows.filter(row => row.status === 'uploaded').length;
+    const failed = bulkImageRows.filter(row => row.status === 'error').length;
+    const skipped = bulkImageRows.length - uploaded - failed;
+    const parts = [];
+    if (uploaded) parts.push('Uploaded ' + uploaded);
+    if (skipped) parts.push(skipped + ' skipped');
+    if (failed) parts.push(failed + ' failed');
+    const message = parts.length ? parts.join(', ') + '.' : 'Nothing was uploaded.';
+    showBulkImagesSummary(message + (failed ? ' Fix or retry failed rows.' : ''), failed > 0);
+    document.getElementById('bulkImagesReloadBtn').hidden = uploaded === 0;
+}
+
+function openBulkImagesModal() {
+    resetBulkImages(true);
+    openModal('bulkImagesModal');
+}

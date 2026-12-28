@@ -34,6 +34,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l includes/mailer.php
 /opt/lampp/bin/php -l api/fetch_orders.php
 /opt/lampp/bin/php -l api/fetch_deliveries.php
+/opt/lampp/bin/php -l api/upload_product_image.php
 /opt/lampp/bin/php -l includes/storefront_helpers.php
 /opt/lampp/bin/php -l includes/upload_image.php
 /opt/lampp/bin/php -l includes/s3_client.php
@@ -80,6 +81,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `reports.php` | Read-only sales reports for Admin (all outlets or one, with outlet comparison in the all-outlets view) and Staff (own outlet only); period filter, KPI cards, CSS revenue chart, top products, category/payment/fulfilment splits. On-screen only, no CSV export |
 | `api/fetch_orders.php` | JSON feed of active paid orders (`Pending`/`Ready` with `payment_status = 'Success'`) plus delivery fields and outlet Delivery staff; RBAC + 401 for unauthorized callers |
 | `api/fetch_deliveries.php` | JSON feed of `{ mine, available, history, counts }` for the signed-in Delivery account's outlet; masks customer/room/items in the available pool; RBAC + 401 |
+| `api/upload_product_image.php` | Admin-only, CSRF-protected upload endpoint for the Inventories **Bulk images** modal: validates one image per request, calls `assign_image_to_target()` in `includes/upload_image.php`, returns JSON; 401/403 for guests/non-Admin/bad CSRF, 422 for existing image without overwrite or invalid files |
 | `index.php` | Public storefront: outlet selector, catalog filters, grouped variants, cart drawer |
 | `checkout.php` | Pickup or delivery checkout; CSRF, address validation, optional pickup date/time, delivery fee, stock locking, order/payment/delivery creation |
 | `payment.php` | Simulated payment success/failure/retry and cancel with stock restoration and delivery-row cleanup; shows order token with `Ref #<order_id>` |
@@ -87,7 +89,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `profile.php` | Account/profile settings for all roles: details, email, password. Changing email resets `email_verified_at`, invalidates old OTPs, clears the login session, issues/sends a new OTP, and redirects to `verify_otp.php` |
 | `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config) |
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
-| `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, deletion, and `product_image_url()` render-time URL resolution |
+| `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, deletion, `product_image_url()` render-time URL resolution, and `assign_image_to_target()` (shared product/group image attach used by the admin bulk image tool) |
 | `includes/s3_client.php` | Dependency-free SigV4 S3 client (`s3_put_object`, `s3_delete_object`, `s3_public_url`) driven by `AWS_S3_BUCKET`/`AWS_REGION`/`ASSET_BASE_URL`; instance-role credentials via IMDSv2, or env keys |
 | `includes/storefront_helpers.php` | Outlet/catalog/stock/audit helpers; CSRF wrappers delegate to `csrf_helpers.php` |
 | `includes/order_queue_helpers.php` | Shared outlet order queries: active paid queue (`fetch_outlet_order_queue`) and read-only history (`fetch_outlet_order_history`) with item lines, token labels, and delivery fields |
@@ -167,6 +169,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
   open and the error clears on the next edit. The form uses `novalidate` so
   native tooltips do not replace this alert. There is no server-side modal
   reopen flag; a full-page server error simply shows the page alert.
+- Admin can backfill existing images via Inventories → **Bulk images** (shown only in the all-branches view). The modal lists every master product and group via `window.IMAGE_TARGETS`; filenames are matched client-side after case/punctuation normalization against product full names, variant names, group names, and explicit `id-<n>`/`group-<n>` overrides. Ambiguous/unmatched files are reassigned through a per-row searchable combobox (`.bulk-images-combobox`, reusing the outlet catalog picker's `.catalog-option` styles and keyboard navigation); invalid type/size rows are marked and skipped. Existing images are skipped by default; "Replace images that already exist" opts into overwrite. Uploads are sequential one-file `fetch()` calls to `api/upload_product_image.php` (CSRF from `#bulkImagesCsrf`), never one large form POST. The endpoint re-validates Admin role/CSRF/target and calls `assign_image_to_target()`, which reuses `save_product_image()` (WebP + S3/local unchanged), rejects replacing an existing image unless `overwrite=1`, and deletes the old object only when no product or group references it. Results stay visible per row (errors retryable) with a "Reload inventory" action; the modal body `.bulk-images-body` is the scroll container so combobox panels flip above/below without being clipped; product/group matching and DOM updates avoid `innerHTML` with DB/user data.
 - Admin does **not** distribute products to branches; branch staff add catalog items to their outlet.
 - Outlet staff may still create standalone products from the outlet dashboard.
 - The outlet add-item modal's "From Catalog" tab is a repeatable bulk form

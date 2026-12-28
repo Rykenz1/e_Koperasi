@@ -16,6 +16,12 @@ stack and vanilla HTML/CSS/JS.
     each row with its own image dropzone, searchable category/group comboboxes,
     and an optional variant/flavour name when a group is chosen.
   - Master product, group, and variant management.
+  - Bulk image uploader (Inventories → **Bulk images**): drop or choose many
+    images, filenames are matched to products/groups automatically
+    (`Fanta Orange.jpg`, `Fanta.png` for a group image, `id-12.jpg` for a
+    specific product), ambiguous/unmatched files can be reassigned from a
+    searchable product/group picker, and existing images are skipped unless
+    "Replace images" is checked. Each file uploads individually so failures are isolated.
 - **Outlet dashboard**
   - Outlet-scoped inventory, stock adjustment, reorder levels, and availability.
   - Add standalone products or bulk-assign existing catalog products to the outlet.
@@ -169,7 +175,8 @@ e_Koperasi/
 │   └── orders.js       # Clears the cart after a paid order
 ├── api/
 │   ├── fetch_orders.php       # JSON order-queue feed for the outlet dashboard
-│   └── fetch_deliveries.php   # JSON job feed for the Delivery dashboard
+│   ├── fetch_deliveries.php   # JSON job feed for the Delivery dashboard
+│   └── upload_product_image.php # Admin one-image upload endpoint for Bulk images
 ├── includes/
 │   ├── db_connect.php        # DB connection + session_start() (tracked, env-driven)
 │   ├── csrf_helpers.php      # Shared CSRF token/field/validation helpers
@@ -378,7 +385,8 @@ Item dialog. Uploads are drag-and-drop or click-to-browse.
 
 | Piece | Location |
 | :--- | :--- |
-| Validation + storage | `includes/upload_image.php` (`save_product_image`, `delete_product_image`, `product_image_url`) |
+| Validation + storage | `includes/upload_image.php` (`save_product_image`, `assign_image_to_target`, `delete_product_image`, `product_image_url`) |
+| Bulk uploader | Admin Inventories → **Bulk images** (`admin_dashboard.php`, `js/admin.js`, `api/upload_product_image.php`) |
 | S3 transport | `includes/s3_client.php` — SigV4 `PutObject`/`DeleteObject` over cURL (no Composer/SDK) |
 | Drag & drop UI | `js/upload.js` — any `[data-dropzone]` element becomes a drop target |
 | Styles | `.dropzone*` in `css/style.css`, `.item-thumb` in `css/inventory.css` |
@@ -394,6 +402,15 @@ original is stored instead; an upload that is already WebP and within 1600px is
 stored byte-for-byte. Replacing a photo deletes the old file only after the new
 row commits. Existing JPG/PNG paths stay valid. `uploads/products/` also denies
 script execution via `.htaccess`.
+
+The Admin **Bulk images** modal matches filenames client-side against the
+`window.IMAGE_TARGETS` payload (all master products and groups), then posts
+one image at a time to `api/upload_product_image.php` (Admin session + CSRF).
+The endpoint re-validates the target and calls `assign_image_to_target()`,
+which reuses `save_product_image()`, so WebP conversion and S3/local storage
+behave exactly like the edit dialog. Targets with an existing image require
+the overwrite flag, and old files are deleted only when no product or group
+still references them.
 
 ### S3 image storage
 

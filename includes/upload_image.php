@@ -267,6 +267,86 @@ function save_product_image(array $file): array
 }
 
 /**
+ * Validate, store and attach an uploaded image to one product or product
+ * group. Used by the admin bulk image uploader; the server is always the
+ * authority on whether a target exists and whether it may be replaced.
+ *
+ * @param string $target_type 'product' or 'group'
+ * @param array  $file        One entry from $_FILES
+ * @return array{ok: bool, path: ?string, image_url: ?string, error: ?string}
+ */
+function assign_image_to_target(mysqli $conn, string $target_type, int $target_id, array $file, bool $overwrite): array
+{
+    $fields = [
+        'product' => ['table' => 'product', 'id_col' => 'product_id', 'label' => 'Product'],
+        'group'   => ['table' => 'product_group', 'id_col' => 'group_id', 'label' => 'Product group'],
+    ];
+    if (!isset($fields[$target_type]) || $target_id <= 0) {
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => 'Invalid image target.'];
+    }
+    $table = $fields[$target_type]['table'];
+    $id_col = $fields[$target_type]['id_col'];
+    $label = $fields[$target_type]['label'];
+
+    $get = $conn->prepare("SELECT image_url FROM $table WHERE $id_col = ?");
+    $get->bind_param('i', $target_id);
+    $get->execute();
+    $row = $get->get_result()->fetch_assoc();
+    $get->close();
+
+    if (!$row) {
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => "$label not found."];
+    }
+
+    $current = $row['image_url'] ?? null;
+    $has_current = is_string($current)
+        && trim($current) !== ''
+        && $current !== PRODUCT_IMAGE_DEFAULT;
+
+    if ($has_current && !$overwrite) {
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => "$label already has an image."];
+    }
+
+    $upload = save_product_image($file);
+    if (!$upload['ok']) {
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => $upload['error']];
+    }
+    if ($upload['path'] === null) {
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => 'Choose an image to upload.'];
+    }
+
+    $new_path = $upload['path'];
+    $upd = $conn->prepare("UPDATE $table SET image_url = ? WHERE $id_col = ?");
+    $upd->bind_param('si', $new_path, $target_id);
+    $executed = $upd->execute();
+    $upd->close();
+
+    if (!$executed) {
+        delete_product_image($new_path);
+        return ['ok' => false, 'path' => null, 'image_url' => null, 'error' => 'The image could not be attached to the product.'];
+    }
+
+    // Drop the old file only after the new path is safely saved, and only
+    // when no other product or group still points at that same asset.
+    if ($has_current && $current !== $new_path) {
+        $refs = 0;
+        foreach ([['product', 'product_id'], ['product_group', 'group_id']] as [$ref_table, $ref_id_col]) {
+            $chk = $conn->prepare("SELECT COUNT(*) AS uses FROM $ref_table WHERE image_url = ?");
+            $chk->bind_param('s', $current);
+            $chk->execute();
+            $counts = $chk->get_result()->fetch_assoc();
+            $chk->close();
+            $refs += intval($counts['uses'] ?? 0);
+        }
+        if ($refs === 0) {
+            delete_product_image($current);
+        }
+    }
+
+    return ['ok' => true, 'path' => $new_path, 'image_url' => $new_path, 'error' => null];
+}
+
+/**
  * Remove a stored product image. Silently ignores null, the placeholder,
  * and anything that does not map to an uploads/products/ file. Accepts both
  * new absolute S3/CDN URLs and legacy relative paths.
