@@ -227,8 +227,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - JS load order: `main.js` → `upload.js` → `dashboard.js` → page-specific file.
   Storefront pages use `main.js` → `storefront.js` → page-specific file; `storefront.js`
   must load before `checkout.js` and `orders.js`. Auth/profile pages (`login.php`,
-  `register.php`, `forgot_password.php`, `profile.php`) load `js/auth.js` directly
-  for password visibility toggles.
+  `register.php`, `forgot_password.php`, `profile.php`) and `admin_dashboard.php`
+  load `js/auth.js` directly for password visibility toggles.
 - CSS load order: `style.css` → `dashboard.css` → `inventory.css` → page-specific CSS.
   Storefront pages use `style.css` → `storefront.css` → page-specific CSS.
   `delivery_dashboard.php` uses `style.css` → `dashboard.css` → `delivery.css` and

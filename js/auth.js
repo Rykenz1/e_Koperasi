@@ -9,5 +9,6 @@ document.querySelectorAll('.password-toggle').forEach((btn) => {
         btn.classList.toggle('is-visible', show);
         btn.setAttribute('aria-pressed', String(show));
         btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+        btn.setAttribute('title', show ? 'Hide password' : 'Show password');
     });
 });
