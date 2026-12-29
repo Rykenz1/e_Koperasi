@@ -90,8 +90,14 @@
     accent-color: var(--primary-blue);
 }
 
-.option-card.is-disabled {
+.option-card.is-disabled,
+.option-card.is-disabled:hover {
+    border-color: var(--border-blue);
     opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.option-card.is-disabled input {
     cursor: not-allowed;
 }
 

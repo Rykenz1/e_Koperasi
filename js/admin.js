@@ -16,8 +16,58 @@ function openEditOutletModal(outlet) {
     document.getElementById('edit_open_time').value = openVal;
     document.getElementById('edit_close_time').value = closeVal;
 
+    const editForm = document.getElementById('editOutletForm');
+    document.getElementById('edit_pickup_enabled').checked = outletFulfillmentEnabled(outlet.pickup_enabled);
+    document.getElementById('edit_delivery_enabled').checked = outletFulfillmentEnabled(outlet.delivery_enabled);
+    if (editForm) {
+        setFulfillmentError(editForm, false);
+    }
+
     openModal('editOutletModal');
 }
+
+// Missing/null flags (pre-migration data) default to enabled.
+function outletFulfillmentEnabled(value) {
+    if (value === undefined || value === null || value === '') return true;
+    return Number(value) === 1;
+}
+
+function setFulfillmentError(form, visible) {
+    const error = form.querySelector('.fulfillment-error');
+    if (error) {
+        error.hidden = !visible;
+    }
+}
+
+function wireOutletFulfillmentForm(formId) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+
+    const toggles = Array.from(form.querySelectorAll('input[name="pickup_enabled"], input[name="delivery_enabled"]'));
+    if (!toggles.length) return;
+
+    toggles.forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (toggles.some(function (toggle) { return toggle.checked; })) {
+                setFulfillmentError(form, false);
+            }
+        });
+    });
+
+    form.addEventListener('submit', function (event) {
+        if (toggles.some(function (toggle) { return toggle.checked; })) {
+            return;
+        }
+        event.preventDefault();
+        setFulfillmentError(form, true);
+        toggles[0].focus();
+    });
+
+    setFulfillmentError(form, false);
+}
+
+wireOutletFulfillmentForm('addOutletForm');
+wireOutletFulfillmentForm('editOutletForm');
 
 // Helper: Convert "8 am" or "08:00 AM" to "08:00" for <input type="time">
 function parseTo24Hour(timeStr) {

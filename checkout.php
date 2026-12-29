@@ -13,6 +13,14 @@ $outlets             = storefront_active_outlets($conn);
 $selected_outlet     = storefront_pick_outlet($outlets, $requested_outlet_id);
 $outlet_id           = $selected_outlet ? intval($selected_outlet['outlet_id']) : 0;
 
+$fulfilment_available = [
+    'Pickup'   => intval($selected_outlet['pickup_enabled'] ?? 1) === 1,
+    'Delivery' => intval($selected_outlet['delivery_enabled'] ?? 1) === 1,
+];
+$default_fulfilment = $fulfilment_available['Pickup']
+    ? 'Pickup'
+    : ($fulfilment_available['Delivery'] ? 'Delivery' : 'Pickup');
+
 if (!$user_id) {
     $redirect = 'checkout.php' . ($outlet_id ? '?outlet_id=' . $outlet_id : '');
     header('Location: login.php?redirect=' . rawurlencode($redirect));
@@ -43,9 +51,10 @@ $selected_payment = $_POST['payment_method'] ?? 'FPX';
 if (!in_array($selected_payment, ['FPX', 'E_WALLET', 'CARD'], true)) {
     $selected_payment = 'FPX';
 }
-$selected_fulfilment = $_POST['fulfilment_method'] ?? 'Pickup';
-if (!in_array($selected_fulfilment, ['Pickup', 'Delivery'], true)) {
-    $selected_fulfilment = 'Pickup';
+$selected_fulfilment = $_POST['fulfilment_method'] ?? $default_fulfilment;
+if (!in_array($selected_fulfilment, ['Pickup', 'Delivery'], true)
+    || !$fulfilment_available[$selected_fulfilment]) {
+    $selected_fulfilment = $default_fulfilment;
 }
 $hostel_block = trim((string)($_POST['hostel_block'] ?? ''));
 $room_number  = trim((string)($_POST['room_number'] ?? ''));
@@ -85,12 +94,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors[] = 'Your session expired. Please refresh the page and try again.';
     }
 
-    $fulfilment_method = $_POST['fulfilment_method'] ?? 'Pickup';
+    $fulfilment_method = $_POST['fulfilment_method'] ?? $default_fulfilment;
     if (!in_array($fulfilment_method, ['Pickup', 'Delivery'], true)) {
         $errors[] = 'Please choose Pickup or Delivery.';
-        $fulfilment_method = 'Pickup';
-        $selected_fulfilment = 'Pickup';
+        $fulfilment_method = $default_fulfilment;
+    } elseif (!$fulfilment_available[$fulfilment_method]) {
+        $errors[] = $fulfilment_method . ' is not available at this outlet. Please choose another fulfillment method.';
+        $fulfilment_method = $default_fulfilment;
     }
+    $selected_fulfilment = $fulfilment_method;
 
     if ($fulfilment_method === 'Delivery') {
         $pickup_datetime = null;
@@ -391,18 +403,30 @@ $storefront_config = [
                 <section class="checkout-panel">
                     <h2>Fulfilment details</h2>
                     <div class="option-grid">
-                        <label class="option-card">
-                            <input type="radio" name="fulfilment_method" value="Pickup" <?php echo $selected_fulfilment === 'Pickup' ? 'checked' : ''; ?>>
+                        <label class="option-card<?php echo $fulfilment_available['Pickup'] ? '' : ' is-disabled'; ?>">
+                            <input type="radio" name="fulfilment_method" value="Pickup"
+                                   <?php echo $fulfilment_available['Pickup'] && $selected_fulfilment === 'Pickup' ? 'checked' : ''; ?>
+                                   <?php echo $fulfilment_available['Pickup'] ? '' : 'disabled'; ?>>
                             <span>
                                 <span class="option-title">Pickup</span>
-                                <span class="option-desc">Collect your order at the counter.</span>
+                                <span class="option-desc">
+                                    <?php echo $fulfilment_available['Pickup']
+                                        ? 'Collect your order at the counter.'
+                                        : 'Not available at this outlet.'; ?>
+                                </span>
                             </span>
                         </label>
-                        <label class="option-card">
-                            <input type="radio" name="fulfilment_method" value="Delivery" <?php echo $selected_fulfilment === 'Delivery' ? 'checked' : ''; ?>>
+                        <label class="option-card<?php echo $fulfilment_available['Delivery'] ? '' : ' is-disabled'; ?>">
+                            <input type="radio" name="fulfilment_method" value="Delivery"
+                                   <?php echo $fulfilment_available['Delivery'] && $selected_fulfilment === 'Delivery' ? 'checked' : ''; ?>
+                                   <?php echo $fulfilment_available['Delivery'] ? '' : 'disabled'; ?>>
                             <span>
                                 <span class="option-title">Delivery</span>
-                                <span class="option-desc">Sent to your hostel for <?php echo storefront_money(DELIVERY_FEE); ?>.</span>
+                                <span class="option-desc">
+                                    <?php echo $fulfilment_available['Delivery']
+                                        ? 'Sent to your hostel for ' . storefront_money(DELIVERY_FEE) . '.'
+                                        : 'Not available at this outlet.'; ?>
+                                </span>
                             </span>
                         </label>
                     </div>

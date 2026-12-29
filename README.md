@@ -109,6 +109,8 @@ sudo /opt/lampp/lampp start
   < db/migrations/004_pickup_schedule.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/005_email_verification.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/006_outlet_fulfillment.sql
 
 # Serve the app from the repository root (local mode prints OTP emails to the terminal)
 APP_ENV=local MAIL_MODE=log /opt/lampp/bin/php -S localhost:8000
@@ -227,7 +229,7 @@ Main tables:
 | :--- | :--- |
 | `user` | Accounts, roles, outlet assignment, and `email_verified_at` |
 | `email_otp` | Hashed one-shot email verification OTPs (purpose, expiry, attempts, consumed time) |
-| `outlet` | Branch details and operating hours |
+| `outlet` | Branch details, operating hours, and Pickup/Delivery availability |
 | `category` | Product categories |
 | `product_group` | Variant families such as "Fanta" |
 | `product` | Catalog products and variants |
@@ -268,6 +270,10 @@ Admin inventory URLs:
 - The cart is stored in `localStorage` under `ekoperasi_storefront_cart_v1`,
   scoped by outlet and account. Switching outlets with items prompts before
   clearing; logging out clears it.
+- Each outlet enables Pickup and/or Delivery in the Admin dashboard (at least
+  one is required). Checkout keeps an unavailable method visible but disabled,
+  defaults to an available one, and the server rejects submissions using a
+  disabled method.
 - Checkout supports pickup or delivery. Delivery adds a RM 1.50 fee
   (`orders.delivery_fee` included in `orders.total_amount` and `payment.amount`)
   and requires `hostel_block` and `room_number`, stored on a `delivery` row

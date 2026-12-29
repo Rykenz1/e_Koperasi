@@ -15,7 +15,8 @@ function storefront_active_outlets($conn): array
 {
     $outlets = [];
     $res = $conn->query(
-        "SELECT outlet_id, outlet_name, location, contact_number, operating_hours
+        "SELECT outlet_id, outlet_name, location, contact_number, operating_hours,
+                pickup_enabled, delivery_enabled
          FROM outlet
          WHERE status = 'Active'
          ORDER BY outlet_name ASC"
@@ -23,7 +24,9 @@ function storefront_active_outlets($conn): array
 
     if ($res) {
         while ($row = $res->fetch_assoc()) {
-            $row['outlet_id'] = intval($row['outlet_id']);
+            $row['outlet_id']       = intval($row['outlet_id']);
+            $row['pickup_enabled']  = intval($row['pickup_enabled']);
+            $row['delivery_enabled'] = intval($row['delivery_enabled']);
             $outlets[] = $row;
         }
     }

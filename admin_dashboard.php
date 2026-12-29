@@ -127,14 +127,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hours      = (!empty($open_time) && !empty($close_time)) 
                       ? date("h:i A", strtotime($open_time)) . " - " . date("h:i A", strtotime($close_time)) 
                       : "";
-        $status     = $_POST['status'] ?? 'Active';
+        $pickup_enabled   = !empty($_POST['pickup_enabled']) ? 1 : 0;
+        $delivery_enabled = !empty($_POST['delivery_enabled']) ? 1 : 0;
+        $status           = $_POST['status'] ?? 'Active';
         if (!empty($name) && !empty($location)) {
-            $stmt = $conn->prepare("INSERT INTO outlet (outlet_name, location, contact_number, operating_hours, status) VALUES (?, ?, ?, ?, ?)");
-            $stmt->bind_param("sssss", $name, $location, $contact, $hours, $status);
-            $stmt->execute();
-            $message = "Outlet '$name' added successfully.";
-            $msg_type = "success";
-            $stmt->close();
+            if (!$pickup_enabled && !$delivery_enabled) {
+                $message = "Select at least one fulfillment method.";
+                $msg_type = "error";
+            } else {
+                $stmt = $conn->prepare("INSERT INTO outlet (outlet_name, location, contact_number, operating_hours, pickup_enabled, delivery_enabled, status) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                $stmt->bind_param("ssssiis", $name, $location, $contact, $hours, $pickup_enabled, $delivery_enabled, $status);
+                $stmt->execute();
+                $message = "Outlet '$name' added successfully.";
+                $msg_type = "success";
+                $stmt->close();
+            }
         }
         $active_tab = 'outlets';
     }
@@ -149,13 +156,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $hours      = (!empty($open_time) && !empty($close_time)) 
                       ? date("h:i A", strtotime($open_time)) . " - " . date("h:i A", strtotime($close_time)) 
                       : "";
-        $status     = $_POST['status'] ?? 'Active';
-        $stmt = $conn->prepare("UPDATE outlet SET outlet_name = ?, location = ?, contact_number = ?, operating_hours = ?, status = ? WHERE outlet_id = ?");
-        $stmt->bind_param("sssssi", $name, $location, $contact, $hours, $status, $id);
-        $stmt->execute();
-        $message = "Outlet updated successfully.";
-        $msg_type = "success";
-        $stmt->close();
+        $pickup_enabled   = !empty($_POST['pickup_enabled']) ? 1 : 0;
+        $delivery_enabled = !empty($_POST['delivery_enabled']) ? 1 : 0;
+        $status           = $_POST['status'] ?? 'Active';
+        if (!$pickup_enabled && !$delivery_enabled) {
+            $message = "Select at least one fulfillment method.";
+            $msg_type = "error";
+        } else {
+            $stmt = $conn->prepare("UPDATE outlet SET outlet_name = ?, location = ?, contact_number = ?, operating_hours = ?, pickup_enabled = ?, delivery_enabled = ?, status = ? WHERE outlet_id = ?");
+            $stmt->bind_param("ssssiisi", $name, $location, $contact, $hours, $pickup_enabled, $delivery_enabled, $status, $id);
+            $stmt->execute();
+            $message = "Outlet updated successfully.";
+            $msg_type = "success";
+            $stmt->close();
+        }
         $active_tab = 'outlets';
     }
 
@@ -1542,7 +1556,7 @@ if ($res_staffs) {
                 <h2>Add New Outlet</h2>
                 <button class="close-modal" onclick="closeModal('addOutletModal')">&times;</button>
             </div>
-            <form method="POST">
+            <form method="POST" id="addOutletForm">
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="add_outlet">
                 <div class="form-group">
@@ -1571,6 +1585,20 @@ if ($res_staffs) {
                     </div>
                 </div>
                 <div class="form-group">
+                    <label id="addFulfillmentLabel">Fulfillment</label>
+                    <div class="fulfillment-options" role="group" aria-labelledby="addFulfillmentLabel">
+                        <label class="fulfillment-option">
+                            <input type="checkbox" name="pickup_enabled" value="1" checked>
+                            <span>Pickup</span>
+                        </label>
+                        <label class="fulfillment-option">
+                            <input type="checkbox" name="delivery_enabled" value="1" checked>
+                            <span>Delivery</span>
+                        </label>
+                    </div>
+                    <p class="fulfillment-error" role="alert" hidden>Select at least one fulfillment method.</p>
+                </div>
+                <div class="form-group">
                     <label>Status</label>
                     <select name="status">
                         <option value="Active">Active</option>
@@ -1589,7 +1617,7 @@ if ($res_staffs) {
                 <h2>Edit Outlet</h2>
                 <button class="close-modal" onclick="closeModal('editOutletModal')">&times;</button>
             </div>
-            <form method="POST">
+            <form method="POST" id="editOutletForm">
                 <?php echo csrf_field(); ?>
                 <input type="hidden" name="action" value="edit_outlet">
                 <input type="hidden" name="outlet_id" id="edit_outlet_id">
@@ -1617,6 +1645,20 @@ if ($res_staffs) {
                             <input type="time" name="close_time" id="edit_close_time">
                         </div>
                     </div>
+                </div>
+                <div class="form-group">
+                    <label id="editFulfillmentLabel">Fulfillment</label>
+                    <div class="fulfillment-options" role="group" aria-labelledby="editFulfillmentLabel">
+                        <label class="fulfillment-option">
+                            <input type="checkbox" name="pickup_enabled" id="edit_pickup_enabled" value="1">
+                            <span>Pickup</span>
+                        </label>
+                        <label class="fulfillment-option">
+                            <input type="checkbox" name="delivery_enabled" id="edit_delivery_enabled" value="1">
+                            <span>Delivery</span>
+                        </label>
+                    </div>
+                    <p class="fulfillment-error" role="alert" hidden>Select at least one fulfillment method.</p>
                 </div>
                 <div class="form-group">
                     <label>Status</label>

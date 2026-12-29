@@ -60,6 +60,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/003_username_case_sensitive.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/004_pickup_schedule.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/005_email_verification.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/006_outlet_fulfillment.sql
 ```
 
 `includes/db_connect.php` supports `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME`,
@@ -103,6 +104,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `db/migrations/003_username_case_sensitive.sql` | Switches `user.username` to a binary (`utf8mb4_bin`) collation so username matches are case-sensitive while email matches stay case-insensitive |
 | `db/migrations/004_pickup_schedule.sql` | Adds nullable `orders.pickup_datetime` for optional scheduled pickup on Pickup orders |
 | `db/migrations/005_email_verification.sql` | Adds `user.email_verified_at` (existing users backfilled verified), creates `email_otp` with FK cascade to `user` |
+| `db/migrations/006_outlet_fulfillment.sql` | Adds `outlet.pickup_enabled` and `outlet.delivery_enabled` (both default 1, at least one required) |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
@@ -119,7 +121,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `js/otp.js` | Six-box OTP entry on `verify_otp.php`: digits only, auto-advance, backspace/arrow navigation, and paste support |
 | `js/upload.js` | Generic `[data-dropzone]` drag/drop image component |
 | `js/dashboard.js` | Sidebar toggle |
-| `js/admin.js` | Admin-only modal prefill and product-group/variant helpers |
+| `js/admin.js` | Admin-only modal prefill, outlet fulfillment toggle validation, and product-group/variant helpers |
 | `js/outlet.js` | Outlet-only add/edit modal logic, inventory filtering, and 4s order-queue polling |
 | `js/delivery.js` | Delivery dashboard 4s polling and card builder (createElement/textContent) |
 | `js/storefront.js` | Cart storage helpers + storefront UI; exposes `window.StorefrontCart` |
@@ -140,6 +142,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - `product.group_id` uses `ON DELETE SET NULL`; deleting a group ungroups its variants instead of deleting them.
 - Deleting a product that has order or stock-history rows is intentionally blocked by foreign keys.
 - `inventory_transaction` is the stock audit trail; writes to it must stay consistent with `outlet_inventory` changes.
+- `outlet.pickup_enabled` and `outlet.delivery_enabled` are admin-managed Fulfillment toggles (both default on; a DB CHECK and the admin handlers require at least one). Checkout keeps a disabled method visible but disabled, selects the first available method by default, and rejects a POST using a disabled method server-side.
 - Checkout supports `Pickup` and `Delivery`. Delivery adds `delivery_fee` (RM 1.50 via `DELIVERY_FEE`/`delivery_fee_for_method()`) to `orders.total_amount` and `payment.amount`, requires `hostel_block` and `room_number`, and inserts a `delivery` row (`Pending`, `staff_delivery_id = NULL`) inside the checkout transaction. Item subtotals stay item-only.
 - Checkout writes are transactional: lock `outlet_inventory` with `FOR UPDATE`, re-read prices from `product`, allocate the next `orders.order_token` from `order_token_counter` for that outlet/day, insert the order/items (and delivery row), decrement stock, and log `Stock_Out` with a branch Staff (or Admin) actor.
 - Order tokens are per outlet per calendar day, stored as `orders.order_token` (1–999) and displayed zero-padded (`001`–`999`). Different outlets may share the same token; `order_id` stays the internal key for actions, redirects, and audit remarks. `allocate_order_token()` must stay inside the checkout transaction (`order_token_counter` is locked until commit/rollback); never compute `MAX(order_token)+1` in application code. The counter caps each outlet at 999 tokens per day and rejects further checkout for that day. Customer-facing pages (`my_orders.php` cards and payment/placed/cancel flash messages, `payment.php` heading and summary) also show `order_token_label` as the primary order label with `order_id` as a secondary `Ref #<order_id>` next to the payment reference or in the summary, keeping the token staff/couriers see consistent across roles; all URLs, POST actions, redirects, and audit remarks still use `order_id`.
