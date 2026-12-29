@@ -3,6 +3,7 @@
 require_once 'includes/db_connect.php';
 require_once 'includes/csrf_helpers.php';
 require_once 'includes/delivery_helpers.php';
+require_once 'includes/notification_helpers.php';
 
 $staff_id = isset($_SESSION['user_id']) ? intval($_SESSION['user_id']) : 0;
 $role     = $_SESSION['role'] ?? '';
@@ -161,6 +162,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $conn->commit();
 
+            notify_order_event(intval($locked['order_id']), 'out_for_delivery');
+
             $message  = "Order #$token_label is now out for delivery.";
             $msg_type = 'success';
         }
@@ -228,6 +231,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $update_order->close();
 
             $conn->commit();
+
+            notify_order_event(intval($locked['order_id']), 'delivered');
 
             $message  = "Order #$token_label marked as Delivered.";
             $msg_type = 'success';

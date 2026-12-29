@@ -120,15 +120,19 @@ Open <http://localhost:8000/index.php> for the storefront, or
 Database defaults live in `includes/db_connect.php` and can be overridden with
 the `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME` environment variables.
 
-When an outlet Staff/Admin marks a **Pickup** order `Ready`, the dashboard POSTs
-`{"order_id": <id>}` to the URL in `NOTIFY_API_URL` (AWS Lambda/API Gateway) to
-email the customer. If `NOTIFY_API_URL` is unset the hook is skipped; a failed
-call is logged and never blocks or reverts the status update. Delivery orders
-are intentionally excluded for now. On AWS set it via Apache `SetEnv` (mod_php)
-or `env[NOTIFY_API_URL]` in the PHP-FPM pool config.
+When an outlet Staff/Admin marks a **Pickup** order `Ready`, or a Delivery
+account starts delivery (`Out_Of_Delivery`) or marks it `Delivered`, the app
+POSTs `{"order_id": <id>, "event": "<event>"}` to the URL in `NOTIFY_API_URL`
+(AWS Lambda/API Gateway, `aws/send_email_lambda.py`), where `event` is `ready`,
+`out_for_delivery`, or `delivered`. The Lambda looks up the order and emails the
+customer with the matching subject/body; an absent `event` defaults to `ready`
+for backward compatibility. If `NOTIFY_API_URL` is unset the hook is skipped; a
+failed call is logged and never blocks or reverts the status update. On AWS set
+it via Apache `SetEnv` (mod_php) or `env[NOTIFY_API_URL]` in the PHP-FPM pool
+config.
 
 Email verification OTP uses its own API Gateway route (`POST /send-otp`) and
-Lambda (`aws/send_otp_lambda.py`), keeping the pickup-notification Lambda
+Lambda (`aws/send_otp_lambda.py`), keeping the order-notification Lambda
 contract unchanged. The Lambda requires `SMTP_USER`, `SMTP_APP_PASS`, and
 `OTP_API_SECRET`, and sends via Gmail SMTP port 465. On the app server set:
 
@@ -188,6 +192,7 @@ e_Koperasi/
 │   ├── order_queue_helpers.php # Active queue + order history queries with delivery fields
 │   ├── order_token_helpers.php # Per-outlet daily token allocation/formatting
 │   ├── delivery_helpers.php    # Delivery fee, status labels, courier + job queries
+│   ├── notification_helpers.php # Customer order-status email hook (NOTIFY_API_URL)
 │   └── report_helpers.php      # Read-only report period resolution + sales queries
 ├── uploads/products/   # Uploaded product images (placeholder + .htaccess tracked)
 ├── index.php           # Public customer storefront
@@ -200,6 +205,7 @@ e_Koperasi/
 ├── register.php
 ├── verify_otp.php      # Enter/resend the 6-digit registration or email-change OTP
 ├── aws/
+│   ├── send_email_lambda.py # Order-status notification Lambda (event-based emails)
 │   └── send_otp_lambda.py # Separate Lambda: secret header + Gmail SMTP OTP email
 ├── logout.php
 ├── admin_dashboard.php

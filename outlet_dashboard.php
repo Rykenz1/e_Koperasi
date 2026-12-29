@@ -4,6 +4,7 @@ require_once 'includes/db_connect.php';
 require_once 'includes/upload_image.php';
 require_once 'includes/order_queue_helpers.php';
 require_once 'includes/csrf_helpers.php';
+require_once 'includes/notification_helpers.php';
 
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
@@ -497,26 +498,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Notify the pickup customer that the order is ready.
                     // Non-fatal: the status change must never depend on this call.
                     if ($next_state === 'Ready' && !$is_delivery) {
-                        $api_url = getenv('NOTIFY_API_URL');
-                        if ($api_url && function_exists('curl_init')) {
-                            $ch = curl_init($api_url);
-                            curl_setopt_array($ch, [
-                                CURLOPT_POST           => true,
-                                CURLOPT_RETURNTRANSFER => true,
-                                CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
-                                CURLOPT_POSTFIELDS     => json_encode(['order_id' => $order_id]),
-                                CURLOPT_CONNECTTIMEOUT => 2,
-                                CURLOPT_TIMEOUT        => 5,
-                            ]);
-                            $response  = curl_exec($ch);
-                            $http_code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                            $curl_err  = curl_error($ch);
-                            curl_close($ch);
-
-                            if ($response === false || $http_code < 200 || $http_code >= 300) {
-                                error_log("Ready notification failed for order $order_id: HTTP $http_code " . ($curl_err ?: ''));
-                            }
-                        }
+                        notify_order_event($order_id, 'ready');
                     }
 
                     $message  = "Order #$token_label marked as $next_state.";
