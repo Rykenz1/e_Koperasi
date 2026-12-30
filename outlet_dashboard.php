@@ -121,19 +121,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         // --- ADD NEW PRODUCT & LINK TO OUTLET_INVENTORY ---
         if ($action === 'add_product') {
-            $product_name   = trim($_POST['product_name']);
-            $category_id    = intval($_POST['category_id']);
-            $price          = floatval($_POST['price']);
-            $stock_quantity = max(0, intval($_POST['stock_quantity']));
-            $reorder_level  = max(0, intval($_POST['reorder_level']));
-            $status         = ($_POST['status'] === 'Inactive') ? 'Inactive' : 'Active';
+            $product_name   = trim($_POST['product_name'] ?? '');
+            $category_id    = intval($_POST['category_id'] ?? 0);
+            $price_raw      = trim((string)($_POST['price'] ?? ''));
+            $price          = is_numeric($price_raw) ? (float)$price_raw : 0.0;
+            $price_valid    = is_numeric($price_raw) && is_finite($price) && $price >= 0;
+            $stock_quantity = max(0, intval($_POST['stock_quantity'] ?? 0));
+            $reorder_level  = max(0, intval($_POST['reorder_level'] ?? 0));
+            $status         = (($_POST['status'] ?? '') === 'Inactive') ? 'Inactive' : 'Active';
 
             $upload = save_product_image($_FILES['product_image'] ?? []);
 
             if (!$upload['ok']) {
                 $message  = $upload['error'];
                 $msg_type = "error";
-            } elseif (!empty($product_name) && $price >= 0) {
+            } elseif (!empty($product_name) && $price_valid) {
                 $uploaded_image_to_cleanup = $upload['path'];
                 $image_url = $upload['path'] ?? PRODUCT_IMAGE_DEFAULT;
 
@@ -164,6 +166,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $conn->commit();
                 $message = "Product '$product_name' added to $outlet_name inventory.";
                 $msg_type = "success";
+            } else {
+                if ($upload['path'] !== null) {
+                    delete_product_image($upload['path']);
+                }
+                $message  = $price_valid ? "Product name is required." : "Price must be a number of 0 or more.";
+                $msg_type = "error";
             }
             $active_tab = 'inventory';
         }
@@ -306,12 +314,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // --- EDIT PRODUCT & OUTLET INVENTORY SETTINGS ---
         elseif ($action === 'edit_product') {
-            $product_id    = intval($_POST['product_id']);
-            $product_name  = trim($_POST['product_name']);
-            $category_id   = intval($_POST['category_id']);
-            $price         = floatval($_POST['price']);
-            $reorder_level = max(0, intval($_POST['reorder_level']));
-            $status        = ($_POST['status'] === 'Inactive') ? 'Inactive' : 'Active';
+            $product_id    = intval($_POST['product_id'] ?? 0);
+            $product_name  = trim($_POST['product_name'] ?? '');
+            $category_id   = intval($_POST['category_id'] ?? 0);
+            $price_raw     = trim((string)($_POST['price'] ?? ''));
+            $price         = is_numeric($price_raw) ? (float)$price_raw : 0.0;
+            $price_valid   = is_numeric($price_raw) && is_finite($price) && $price >= 0;
+            $reorder_level = max(0, intval($_POST['reorder_level'] ?? 0));
+            $status        = (($_POST['status'] ?? '') === 'Inactive') ? 'Inactive' : 'Active';
 
             $upload = save_product_image($_FILES['product_image'] ?? []);
 
@@ -319,52 +329,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $message  = $upload['error'];
                 $msg_type = "error";
             } else {
-                // Grouped variants have admin-managed master fields (name,
-                // category, price, image). Outlet staff only control branch stock
-                // settings, so the master row is left untouched for those items.
-                $get = $conn->prepare("SELECT image_url, group_id, product_name FROM product WHERE product_id = ?");
-                $get->bind_param("i", $product_id);
+                // Outlet staff can only edit products carried by their own outlet.
+                $get = $conn->prepare(
+                    "SELECT p.image_url, p.group_id, p.product_name
+                     FROM outlet_inventory oi
+                     JOIN product p ON p.product_id = oi.product_id
+                     WHERE oi.outlet_id = ? AND oi.product_id = ?
+                     LIMIT 1"
+                );
+                $get->bind_param("ii", $outlet_id, $product_id);
                 $get->execute();
                 $row = $get->get_result()->fetch_assoc();
                 $get->close();
 
-                $is_grouped     = intval($row['group_id'] ?? 0) > 0;
-                $display_name   = $is_grouped ? ($row['product_name'] ?? '') : $product_name;
-                $current_image  = $row['image_url'] ?? null;
-                $image_url      = $upload['path'] ?? $current_image ?? PRODUCT_IMAGE_DEFAULT;
+                // Grouped variants have admin-managed master fields (name,
+                // category, price, image). Outlet staff only control branch stock
+                // settings, so the master row is left untouched for those items.
+                $is_grouped = $row && intval($row['group_id'] ?? 0) > 0;
 
-                $conn->begin_transaction();
-
-                if (!$is_grouped) {
-                    // Update master product details for standalone products.
-                    $stmt = $conn->prepare("UPDATE product SET category_id = ?, product_name = ?, price = ?, image_url = ? WHERE product_id = ?");
-                    $stmt->bind_param("isdsi", $category_id, $product_name, $price, $image_url, $product_id);
-                    $stmt->execute();
-                    $stmt->close();
-                }
-
-                // Update outlet-specific reorder level & availability
-                $inv = $conn->prepare("UPDATE outlet_inventory SET reorder_level = ?, status = ? WHERE outlet_id = ? AND product_id = ?");
-                $inv->bind_param("isii", $reorder_level, $status, $outlet_id, $product_id);
-                $inv->execute();
-                $inv->close();
-
-                $conn->commit();
-
-                if ($is_grouped) {
-                    // No master image was changed - discard any file uploaded.
+                if (!$row) {
                     if ($upload['path'] !== null) {
                         delete_product_image($upload['path']);
                     }
-                    $message = "Branch settings for '$display_name' updated. Name, price and image are managed by the admin.";
-                } else {
-                    // Only drop the old file once the new path is safely committed.
+                    $message  = "That product is not carried by $outlet_name.";
+                    $msg_type = "error";
+                } elseif (!$is_grouped && !$price_valid) {
                     if ($upload['path'] !== null) {
-                        delete_product_image($current_image);
+                        delete_product_image($upload['path']);
                     }
-                    $message = "Item '$product_name' updated successfully.";
+                    $message  = "Price must be a number of 0 or more.";
+                    $msg_type = "error";
+                } else {
+                    $display_name   = $is_grouped ? ($row['product_name'] ?? '') : $product_name;
+                    $current_image  = $row['image_url'] ?? null;
+                    $image_url      = $upload['path'] ?? $current_image ?? PRODUCT_IMAGE_DEFAULT;
+
+                    $conn->begin_transaction();
+
+                    if (!$is_grouped) {
+                        // Update master product details for standalone products.
+                        $stmt = $conn->prepare("UPDATE product SET category_id = ?, product_name = ?, price = ?, image_url = ? WHERE product_id = ?");
+                        $stmt->bind_param("isdsi", $category_id, $product_name, $price, $image_url, $product_id);
+                        $stmt->execute();
+                        $stmt->close();
+                    }
+
+                    // Update outlet-specific reorder level & availability
+                    $inv = $conn->prepare("UPDATE outlet_inventory SET reorder_level = ?, status = ? WHERE outlet_id = ? AND product_id = ?");
+                    $inv->bind_param("isii", $reorder_level, $status, $outlet_id, $product_id);
+                    $inv->execute();
+                    $inv->close();
+
+                    $conn->commit();
+
+                    if ($is_grouped) {
+                        // No master image was changed - discard any file uploaded.
+                        if ($upload['path'] !== null) {
+                            delete_product_image($upload['path']);
+                        }
+                        $message = "Branch settings for '$display_name' updated. Name, price and image are managed by the admin.";
+                    } else {
+                        // Only drop the old file once the new path is safely committed.
+                        if ($upload['path'] !== null) {
+                            delete_product_image($current_image);
+                        }
+                        $message = "Item '$product_name' updated successfully.";
+                    }
+                    $msg_type = "success";
                 }
-                $msg_type = "success";
             }
             $active_tab = 'inventory';
         }

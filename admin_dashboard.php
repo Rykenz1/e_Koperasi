@@ -590,7 +590,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $variant_name    = trim($_POST['variant_name'] ?? '');
         $product_name    = trim($_POST['product_name'] ?? '');
         $category_id     = intval($_POST['category_id'] ?? 0);
-        $price           = floatval($_POST['price'] ?? 0);
+        $price_raw       = trim((string) ($_POST['price'] ?? ''));
+        $price           = is_numeric($price_raw) ? (float) $price_raw : 0.0;
+        $price_valid     = is_numeric($price_raw) && is_finite($price) && $price >= 0;
         $upload          = save_product_image($_FILES['product_image'] ?? []);
 
         if (!$upload['ok']) {
@@ -598,6 +600,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg_type = "error";
         } elseif ($product_id <= 0) {
             $message  = "Invalid product.";
+            $msg_type = "error";
+        } elseif (!$price_valid) {
+            if ($upload['path'] !== null) {
+                delete_product_image($upload['path']);
+            }
+            $message  = "Price must be a number of 0 or more.";
             $msg_type = "error";
         } else {
             try {
