@@ -68,6 +68,15 @@ stack and vanilla HTML/CSS/JS.
     products by quantity, category share, payment method split, and pickup vs
     delivery split with average delivery time.
   - No CSV export; the page is on-screen only and needs no schema changes.
+- **Customers (`customers.php`, Admin only)**
+  - Searchable, filterable (All / Active / Suspended / Banned) and paginated
+    list of Customer accounts showing username, full name, email, email
+    verification state, and account status (with the stored reason).
+  - Admins can Suspend or Ban a customer with a required reason, or Reactivate
+    a blocked customer. Suspended/Banned customers are signed out on their next
+    request and cannot log in; the login page shows the status and reason only
+    after the password is verified. Blocked accounts also cannot reset their
+    password through `forgot_password.php`.
 - Profile management for every signed-in role: update username/name/phone,
   change email with current-password confirmation, and change password. Login,
   register, and profile password fields include a show/hide toggle.
@@ -111,6 +120,8 @@ sudo /opt/lampp/lampp start
   < db/migrations/005_email_verification.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
   < db/migrations/006_outlet_fulfillment.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db \
+  < db/migrations/007_customer_account_status.sql
 
 # Serve the app from the repository root (local mode prints OTP emails to the terminal)
 APP_ENV=local MAIL_MODE=log /opt/lampp/bin/php -S localhost:8000
@@ -166,7 +177,8 @@ e_Koperasi/
 │   ├── checkout.css    # Checkout + simulated payment
 │   ├── orders.css      # Customer order history
 │   ├── profile.css     # Account/profile settings page
-│   └── reports.css     # Sales reports page (reports.php)
+│   ├── reports.css     # Sales reports page (reports.php)
+│   └── customers.css   # Customers page (customers.php)
 ├── js/
 │   ├── main.js         # Shared helpers: openModal, closeModal, toggleMenu
 │   ├── auth.js         # Password show/hide toggle (login, register, profile)
@@ -178,7 +190,8 @@ e_Koperasi/
 │   ├── delivery.js     # delivery_dashboard.php only (4s delivery polling)
 │   ├── storefront.js   # Cart helpers + storefront UI; exposes window.StorefrontCart
 │   ├── checkout.js     # Builds and submits the checkout payload
-│   └── orders.js       # Clears the cart after a paid order
+│   ├── orders.js       # Clears the cart after a paid order
+│   └── customers.js    # Prefills the Suspend/Ban reason modal (customers.php)
 ├── api/
 │   ├── fetch_orders.php       # JSON order-queue feed for the outlet dashboard
 │   ├── fetch_deliveries.php   # JSON job feed for the Delivery dashboard
@@ -195,6 +208,7 @@ e_Koperasi/
 │   ├── order_token_helpers.php # Per-outlet daily token allocation/formatting
 │   ├── delivery_helpers.php    # Delivery fee, status labels, courier + job queries
 │   ├── notification_helpers.php # Customer order-status email hook (NOTIFY_API_URL)
+│   ├── account_helpers.php     # Customer account status block-message helpers
 │   └── report_helpers.php      # Read-only report period resolution + sales queries
 ├── uploads/products/   # Uploaded product images (placeholder + .htaccess tracked)
 ├── index.php           # Public customer storefront
@@ -214,6 +228,7 @@ e_Koperasi/
 ├── outlet_dashboard.php
 ├── delivery_dashboard.php # Delivery staff jobs, available pool, history
 ├── reports.php         # Sales reports (Admin all outlets / Staff own outlet)
+├── customers.php       # Customer directory + Suspend/Ban/Reactivate (Admin only)
 ├── e_koperasi_db.sql   # Local schema/data dump (gitignored)
 ├── db/migrations/      # Versioned schema migrations (committed)
 ├── run_php.sh          # Local convenience launcher (gitignored)
@@ -303,6 +318,13 @@ Admin inventory URLs:
   they enter the OTP on `verify_otp.php`; existing accounts and admin-created
   Staff/Delivery/Admin accounts are verified. Changing email from `profile.php`
   resets verification, logs the session out, and starts a new OTP verification.
+- `user.account_status` (`ENUM('Active','Suspended','Banned')`, default `Active`)
+  with `status_reason` and `status_updated_at` is Admin-managed from
+  `customers.php` for Customer accounts only. Suspended/Banned customers are
+  blocked after `password_verify()` in `login.php` with the status and reason
+  shown, have their existing sessions cleared and redirected by the session
+  guard in `includes/db_connect.php`, and cannot start a password reset in
+  `forgot_password.php`.
 - `email_otp` rows store a `password_hash()` of the code, never the plaintext,
   and expire after 10 minutes. Each account has one active code: issuing a new
   one consumes older unused codes; 5 wrong guesses consume the code; resends are
@@ -484,7 +506,10 @@ There is no automated test suite. At minimum:
 /opt/lampp/bin/php -l api/fetch_deliveries.php
 /opt/lampp/bin/php -l delivery_dashboard.php
 /opt/lampp/bin/php -l reports.php
+/opt/lampp/bin/php -l customers.php
 /opt/lampp/bin/php -l includes/report_helpers.php
+/opt/lampp/bin/php -l includes/account_helpers.php
+/opt/lampp/bin/php -l includes/db_connect.php
 ```
 
 Then check the affected page in a browser with a valid session and inspect the
@@ -513,6 +538,13 @@ performance table), as Staff (locked to the session outlet even if the URL
 passes another `outlet_id`), and confirm guest/Customer/Delivery callers are
 redirected. Exercise the period presets, a reversed custom range, a range over
 366 days (falls back to 30 days with a notice), and an empty period.
+
+For customer account status, open `customers.php` as Admin: search and filter,
+Suspend and Ban a customer with a reason (blank reason is rejected), verify the
+login error shows the status and reason only with the correct password,
+Reactivate and confirm login works, confirm a currently logged-in customer is
+kicked to the login page, and confirm `forgot_password.php` refuses a blocked
+account. Non-Admin roles must be redirected away.
 
 For email verification, run locally with `APP_ENV=local MAIL_MODE=log` and read
 the 6-digit code from the terminal (or set `MAIL_MODE=lambda` with `OTP_API_URL`

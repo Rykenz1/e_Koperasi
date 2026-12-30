@@ -151,6 +151,10 @@ foreach ($fulfilment['methods'] as $row) {
                     <span class="nav-icon">&#128101;</span>
                     <span class="nav-text">Staffs</span>
                 </a>
+                <a href="customers.php" class="nav-item">
+                    <span class="nav-icon">&#128100;</span>
+                    <span class="nav-text">Customers</span>
+                </a>
                 <a href="reports.php" class="nav-item active">
                     <span class="nav-icon">&#128202;</span>
                     <span class="nav-text">Reports</span>

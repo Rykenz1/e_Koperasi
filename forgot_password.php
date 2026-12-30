@@ -56,8 +56,9 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
             if ($username === '' || $email === '' || $phone_number === '') {
                 $error = "Please enter your username, email address, and phone number.";
             } else {
+                // Suspended/Banned accounts cannot start a password reset.
                 $stmt = $conn->prepare(
-                    "SELECT user_id FROM user WHERE username = ? AND email = ? AND phone_number = ? LIMIT 1"
+                    "SELECT user_id FROM user WHERE username = ? AND email = ? AND phone_number = ? AND account_status = 'Active' LIMIT 1"
                 );
                 $stmt->bind_param("sss", $username, $email, $phone_number);
                 $stmt->execute();
@@ -107,7 +108,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
                 $error = "Passwords do not match.";
             } else {
                 $user_id = (int)$reset['user_id'];
-                $stmt = $conn->prepare("SELECT password FROM user WHERE user_id = ? LIMIT 1");
+                $stmt = $conn->prepare("SELECT password FROM user WHERE user_id = ? AND account_status = 'Active' LIMIT 1");
                 $stmt->bind_param("i", $user_id);
                 $stmt->execute();
                 $row = $stmt->get_result()->fetch_assoc();

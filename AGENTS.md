@@ -43,7 +43,10 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/php -l includes/delivery_helpers.php
 /opt/lampp/bin/php -l delivery_dashboard.php
 /opt/lampp/bin/php -l reports.php
+/opt/lampp/bin/php -l customers.php
 /opt/lampp/bin/php -l includes/report_helpers.php
+/opt/lampp/bin/php -l includes/account_helpers.php
+/opt/lampp/bin/php -l includes/db_connect.php
 
 # Serve from the repo root
 /opt/lampp/bin/php -S localhost:8000
@@ -61,6 +64,7 @@ sudo /opt/lampp/lampp start
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/004_pickup_schedule.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/005_email_verification.sql
 /opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/006_outlet_fulfillment.sql
+/opt/lampp/bin/mysql -uroot --default-character-set=utf8mb4 e_koperasi_db < db/migrations/007_customer_account_status.sql
 ```
 
 `includes/db_connect.php` supports `DB_HOST`, `DB_USER`, `DB_PASS`, and `DB_NAME`,
@@ -70,13 +74,14 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 
 | Path | Responsibility |
 | :--- | :--- |
-| `login.php`, `register.php`, `logout.php` | Authentication, session setup; safe redirect whitelist (`index.php`, `checkout.php`, `payment.php`, `my_orders.php`, `profile.php`) honored for all roles, otherwise role defaults (Delivery → `delivery_dashboard.php`). `register.php` is CSRF-protected and inserts the customer unverified; unverified password-verified logins redirect to `verify_otp.php` instead of creating a login session |
+| `customers.php` | Admin-only customer directory: search/filter/paginate `role = 'Customer'` accounts (username, full name, email, verified, status + reason); POST `suspend`/`ban` (required reason) and `reactivate` via CSRF-protected modal forms, PRG with session flash. Non-Admin redirected to `login.php` |
+| `login.php`, `register.php`, `logout.php` | Authentication, session setup; Suspended/Banned customers are blocked after password verification with the status + reason shown; safe redirect whitelist (`index.php`, `checkout.php`, `payment.php`, `my_orders.php`, `profile.php`) honored for all roles, otherwise role defaults (Delivery → `delivery_dashboard.php`). `register.php` is CSRF-protected and inserts the customer unverified; unverified password-verified logins redirect to `verify_otp.php` instead of creating a login session |
 | `verify_otp.php` | Pending-verification page: submits the 6-digit email OTP or requests a resend (CSRF, DB-backed cooldown/attempts) |
 | `includes/otp_helpers.php` | `otp_issue()`, `otp_verify_email()`, resend wait calculation, pending-verification session/flash helpers; stores `password_hash()` OTP rows in `email_otp` |
 | `includes/mailer.php` | `send_otp_email()`: env-selected OTP transport (`APP_ENV=local MAIL_MODE=log` only logs the OTP; production defaults to Lambda mode with `OTP_API_URL` + `OTP_API_SECRET`) |
 | `aws/send_otp_lambda.py` | Separate `/send-otp` API Gateway Lambda: checks `X-OTP-Secret`, validates JSON, sends OTP through Gmail SMTP (`SMTP_USER`, `SMTP_APP_PASS`) |
 | `aws/send_email_lambda.py` | Order-status notification Lambda (`NOTIFY_API_URL`): reads `order_id` + optional `event` (default `ready`, allowed `ready`/`out_for_delivery`/`delivered`), loads order/customer/outlet from RDS, emails via Gmail SMTP |
-| `forgot_password.php` | Guest password reset in two steps: verify username + email + phone on file, then set a new password (CSRF, prepared statements, 10-minute verified window, session attempt throttle). No email/SMTP; does not log the user in |
+| `forgot_password.php` | Guest password reset in two steps: verify username + email + phone on file, then set a new password (CSRF, prepared statements, 10-minute verified window, session attempt throttle). Only `account_status = 'Active'` accounts can verify or reset. No email/SMTP; does not log the user in |
 | `admin_dashboard.php` | Admin-only outlets, staff/Delivery accounts, and master inventory; POST handlers and all admin UI, including the bulk add-products repeater |
 | `outlet_dashboard.php` | Outlet-scoped inventory, stock adjustment, catalog assignment, orders/audit views, and delivery assignment/reassignment |
 | `delivery_dashboard.php` | Delivery role dashboard: assigned jobs, unassigned ready-delivery pool (claim), status transitions, and history |
@@ -89,7 +94,8 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `payment.php` | Simulated payment success/failure/retry and cancel with stock restoration and delivery-row cleanup; shows order token with `Ref #<order_id>` |
 | `my_orders.php` | Customer order history with delivery fee/address/status; clears the cart after a paid order; shows order token with `Ref #<order_id>` |
 | `profile.php` | Account/profile settings for all roles: details, email, password. Changing email resets `email_verified_at`, invalidates old OTPs, clears the login session, issues/sends a new OTP, and redirects to `verify_otp.php` |
-| `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config) |
+| `includes/db_connect.php` | mysqli connection + session bootstrap (cookie hardening; env-driven config). After connecting, clears any Customer session whose `account_status` is not `Active` (regenerates session, stores `login_error_flash`, redirects to `login.php`) |
+| `includes/account_helpers.php` | `ACCOUNT_STATUS_*` constants, `account_block_message()` (login error with reason), `account_status_for_action()` for Suspend/Ban |
 | `includes/csrf_helpers.php` | `csrf_token()`, `csrf_valid()`, `csrf_field()` shared by dashboards and storefront |
 | `includes/upload_image.php` | Image validation, WebP conversion (`cwebp`), storage, deletion, `product_image_url()` render-time URL resolution, and `assign_image_to_target()` (shared product/group image attach used by the admin bulk image tool) |
 | `includes/s3_client.php` | Dependency-free SigV4 S3 client (`s3_put_object`, `s3_delete_object`, `s3_public_url`) driven by `AWS_S3_BUCKET`/`AWS_REGION`/`ASSET_BASE_URL`; instance-role credentials via IMDSv2, or env keys |
@@ -105,12 +111,14 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `db/migrations/004_pickup_schedule.sql` | Adds nullable `orders.pickup_datetime` for optional scheduled pickup on Pickup orders |
 | `db/migrations/005_email_verification.sql` | Adds `user.email_verified_at` (existing users backfilled verified), creates `email_otp` with FK cascade to `user` |
 | `db/migrations/006_outlet_fulfillment.sql` | Adds `outlet.pickup_enabled` and `outlet.delivery_enabled` (both default 1, at least one required) |
+| `db/migrations/007_customer_account_status.sql` | Adds `user.account_status` (`Active`/`Suspended`/`Banned`, default `Active`), `status_reason`, `status_updated_at` |
 | `css/style.css` | Shared tokens, reset, alerts, badges, modal, forms |
 | `css/dashboard.css` | Shared dashboard chrome: topbar, sidebar, cards, FAB |
 | `css/inventory.css` | Shared inventory cards, filters, badges, stock tables, add-product tabs |
 | `css/outlet.css` | Outlet-only overrides |
 | `css/delivery.css` | Delivery dashboard styles |
 | `css/reports.css` | Sales reports page styles (KPI cards, CSS bar chart, share bars, responsive grid) |
+| `css/customers.css` | Customers page overrides (wider table, status/reason cells, action buttons, modal hint) |
 | `css/auth.css` | Login/register pages |
 | `css/storefront.css` | Shared storefront header, catalog, cards, cart drawer |
 | `css/checkout.css` | Checkout and payment simulation styles |
@@ -124,6 +132,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 | `js/admin.js` | Admin-only modal prefill, outlet fulfillment toggle validation, and product-group/variant helpers |
 | `js/outlet.js` | Outlet-only add/edit modal logic, inventory filtering, and 4s order-queue polling |
 | `js/delivery.js` | Delivery dashboard 4s polling and card builder (createElement/textContent) |
+| `js/customers.js` | Prefills the Suspend/Ban modal on `customers.php` from row data attributes |
 | `js/storefront.js` | Cart storage helpers + storefront UI; exposes `window.StorefrontCart` |
 | `js/checkout.js` | Validates the localStorage cart and submits the order payload |
 | `js/orders.js` | Clears the cart when `window.ORDERS_PAGE.clearCart` is true |
@@ -153,6 +162,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - The outlet generic status endpoint allows `Pending → Ready` for all orders, and `Ready → Completed` only for Pickup orders; Delivery orders cannot be completed by outlet staff. Marking a **Pickup** order `Ready` (only when the UPDATE succeeds) calls `notify_order_event($order_id, 'ready')`, which POSTs `{"order_id": ..., "event": "ready"}` to `getenv('NOTIFY_API_URL')` with short cURL timeouts; Delivery orders are excluded from that endpoint. Delivery notifications are sent on courier actions instead: `start_delivery` after commit sends `out_for_delivery`, and `mark_delivered` after commit sends `delivered`. Calls are skipped when the env var is unset and failures are only logged, never blocking/reverting the status. `aws/send_email_lambda.py` reads `event` (missing defaults to `ready`, unknown returns 400) to choose the email subject/body. Outlet cancellation is allowed only while order is `Pending`/`Ready` and delivery is not `Out_Of_Delivery`/`Delivered`. Cancelling restores stock and writes `Stock_In` audit rows in the same transaction as `Cancelled`; it also flips a `Success` payment to `Refunded` and deletes the linked `delivery` row. Both `payment.php` (customer failed payment) and `outlet_dashboard.php` `cancel_order` delete the delivery row; fee is refunded through the payment amount.
 - `api/fetch_deliveries.php` returns `mine`, `available`, `history`, and `counts` for the Delivery session's outlet; the available pool and its API entries must hide customer name, phone, room number, and items until claimed. `js/delivery.js` mirrors the PHP card markup and never uses `innerHTML` with DB data.
 - `user.username` is `UNIQUE` (`uq_username`) and case-sensitive (`utf8mb4_bin`). `login.php` matches on `email OR username`; email matching stays case-insensitive while username matching is case-sensitive, and the explicit `CONVERT(... USING utf8mb4) COLLATE utf8mb4_bin` keeps that true even before the migration is applied. Duplicate usernames would still make login non-deterministic.
+- `user.account_status` (`ENUM('Active','Suspended','Banned')`, default `Active`) with `status_reason` (`VARCHAR(255) NULL`) and `status_updated_at` is Admin-managed from `customers.php` for `role = 'Customer'` only. `login.php` checks the status only after `password_verify()` and shows the status + reason (never on a wrong password); the `db_connect.php` guard kicks an already signed-in customer whose status is no longer Active and passes the same message via `login_error_flash`; `forgot_password.php` only accepts Active accounts. Suspend and Ban both block login; they differ in label/severity only. There is intentionally no delete/soft-delete function and no `deleted_at` column.
 - `user.email_verified_at` (`DATETIME NULL`) gates login for self-registered customers. Migration 005 backfills existing accounts, and Admin-created Staff/Delivery/Admin accounts are inserted with `email_verified_at = NOW()`; only `register.php` inserts `NULL`. Email OTPs live in `email_otp` (hashed with `password_hash()`, purpose, email snapshot, attempts, expiry, consumed_at), not in `user` columns. OTP verification uses DB `NOW()` and `FOR UPDATE` in a transaction; issuing a new code consumes older unused ones; limits are 10-minute TTL, 5 attempts, 60-second resend cooldown, and 5 sends/hour. Transport is env-driven (`includes/mailer.php`): local uses `APP_ENV=local MAIL_MODE=log` (OTP only in terminal log; refused outside local), AWS uses `MAIL_MODE=lambda` (default in production) with `OTP_API_URL` + `OTP_API_SECRET` calling the separate `/send-otp` Lambda (`aws/send_otp_lambda.py`, env `SMTP_USER`, `SMTP_APP_PASS`, `OTP_API_SECRET`, header `X-OTP-Secret`). Send failures leave the account created and are surfaced on `verify_otp.php` with Resend Code.
 
 ## Current behavior that must be preserved
@@ -219,6 +229,7 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 - `delivery_dashboard.php` and `api/fetch_deliveries.php` require role `Delivery` and an `outlet_id`; the API returns 401 for guest/customer/staff callers. All POST actions (`claim_delivery`, `start_delivery`, `mark_delivered`) verify CSRF, ownership, outlet, payment success, order status, and valid delivery status transitions. Delivery polling uses `<meta name="csrf-token">` and `createElement`/`textContent` like the outlet queue.
 - Polled cards must match the PHP markup: `.item-card` → `.item-info` (`h3` with status badge + detail `p`) and `.card-actions` POST form. Build them with `createElement`/`textContent`, never `innerHTML` with DB data. Outlet queue/history cards, cancel confirms, and staff flash messages show the zero-padded `order_token_label` (`Order #005`), not `order_id`; `data-order-id`, item-list IDs, hidden `order_id` inputs, and polling identity still use `order_id`. Customer `my_orders.php` cards and `payment.php` show the same token as the heading/Order label plus a secondary `Ref #<order_id>` so the two sides match.
 - `api/fetch_orders.php` includes `order_token` and `order_token_label` for each order; `js/outlet.js` includes the label in its signature and card heading/cancel confirm.
+- `customers.php` is the Admin-only customer directory (linked from the Admin sidebar on `admin_dashboard.php` and `reports.php`): GET filters `q` (username/fullname/email, case-insensitive LIKE, max 100 chars) and `status` (`all`/`Active`/`Suspended`/`Banned`), page size 30, filter chips and pagination preserve active filters, and all queries are prepared. Rows show username, full name, email, Verified/Unverified badge, status badge + stored reason, and actions. Suspend/Ban open `#customerStatusModal` (prefilled by `js/customers.js`) with a required reason (whitespace collapsed, max 255); Reactivate is a confirm-guarded POST form. All POSTs verify CSRF, only target `role = 'Customer'`, redirect back with a session flash preserving the filters, and never expose email in the URL. PHP output is escaped with `customer_e()`; `js/customers.js` fills the modal via `textContent`/`value` only.
 - The outlet Stock Logs tab is server-side filtered and paginated via GET params: `log_date_from`, `log_date_to`, `log_product`, `log_type`, `log_staff`, `log_q`, `log_sort`, `log_page`. All filters are validated/ignored when invalid, scoped to the session's `outlet_id`, and use prepared statements. Page size is 30; the dropdown options are distinct values from that outlet's logs. Pagination links preserve every active filter. The report is read-only, so no CSRF token is needed. Keep the Type column as plain text (no badges).
 - `reports.php` is read-only (GET only, no CSRF needed) for `Admin` and `Staff`. Admin sees all outlets by default with an outlet filter and an outlet performance table only in the all-outlets view; Staff is locked to `$_SESSION['outlet_id']` and ignores any `outlet_id` GET param. Periods are presets (`today`, `7d`, `30d`, `month`, `year`) or validated `custom` `date_from`/`date_to` (reversed ranges are swapped; spans over 366 days fall back to the last 30 days with a notice). All figures use `orders.order_date` in the period, and "paid" means `payment.payment_status = 'Success'` (payment is 1:1 with orders). Revenue/avg order/payment/fulfilment use `payment.amount` (includes delivery fees); top products and categories use `order_item.subtotal` (item-only). The revenue chart is CSS-only bars (daily buckets up to 62 days, monthly after) with y-axis ticks/gridlines, best/active/average summary cards, and value labels above bars only when there are at most 7 buckets (hidden on phones); the page loads no chart library. Keep the page on-screen only (no CSV export) and keep `reports.php` linked from both dashboard sidebars.
 
@@ -274,8 +285,9 @@ falling back to `127.0.0.1` / `root` / empty password / `e_koperasi_db`.
 7. For outlet queue polling, check `php -l api/fetch_orders.php`, hit the endpoint as guest/customer/Delivery/staff (401 vs `{count, orders, delivery_staff}`), verify cross-outlet orders are excluded, then insert (or use) a paid order (`payment_status = 'Success'`, `order_status` `Pending`/`Ready`) and confirm the badge and cards update within 4 seconds without console errors.
 8. For delivery, create a Delivery account via Admin, then verify: available pool hides customer/room/items; claim is atomic; staff assign/reassign works only for same-outlet Delivery accounts and `Pending`/`Assigned`; `start_delivery`/`mark_delivered` enforce ownership and set `order_status = 'Completed'`; staff cancel is blocked while `Out_Of_Delivery`; `api/fetch_deliveries.php` returns 401 for guest/staff/customer; both dashboards' lists update within 4 seconds.
 9. For reports, check `reports.php` as Admin (all outlets, outlet filter, outlet performance only in the all-outlets view), Staff (locked to own outlet even with another `outlet_id` in the URL), and guest/Customer/Delivery (redirected to login). Exercise each period preset, a reversed custom range, an over-366-day custom range (falls back to 30 days with a notice), an empty period, and cross-check KPI totals directly with SQL.
-10. Remove test rows and restore the database to its prior state.
+10. For customer account status, open `customers.php` as Admin and test search/filter/pagination, Suspend and Ban with a required reason (blank rejected), login as the blocked customer (correct password shows status + reason, wrong password stays generic), Reactivate restores login, an already signed-in customer is kicked to `login.php` with the message, `forgot_password.php` refuses blocked accounts, and non-Admin roles are redirected away. Remove test rows afterward.
 11. For email verification, run with `APP_ENV=local MAIL_MODE=log` and read codes from the terminal (or use `MAIL_MODE=lambda` with `OTP_API_URL`/`OTP_API_SECRET` against the deployed `/send-otp` Lambda). Register a new customer, confirm login is blocked before verification, wrong codes increment attempts (lock after 5), resend within 60 seconds is refused, expired/used codes are refused, the correct code sets `user.email_verified_at` and consumes the OTP, and login then succeeds. Changing email from `profile.php` should clear the session, reset `email_verified_at`, and send a new code. Confirm `MAIL_MODE=log` is refused when `APP_ENV` is not `local`. Clean up test `user` rows (OTP rows cascade).
+12. Remove test rows and restore the database to its prior state.
 
 ## Known gotchas
 

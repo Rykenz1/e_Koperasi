@@ -45,6 +45,13 @@ function safe_login_redirect(?string $url): ?string
 $redirect = safe_login_redirect($_GET['redirect'] ?? $_POST['redirect'] ?? null);
 $error = "";
 
+// One-time message left by db_connect.php when a Suspended/Banned customer's
+// active session was cleared.
+if (!empty($_SESSION['login_error_flash'])) {
+    $error = (string) $_SESSION['login_error_flash'];
+    unset($_SESSION['login_error_flash']);
+}
+
 // 2. Handle Form Submission
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     $login_id = trim($_POST['login_id']); // Accepts either email or username
@@ -54,7 +61,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         $error = "Please enter both your email/username and password.";
     } else {
         // 3. Query the `user` table using prepared statements
-        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role, email_verified_at FROM user WHERE email = ? OR username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin LIMIT 1");
+        $stmt = $conn->prepare("SELECT user_id, outlet_id, username, fullname, email, password, role, email_verified_at, account_status, status_reason FROM user WHERE email = ? OR username = CONVERT(? USING utf8mb4) COLLATE utf8mb4_bin LIMIT 1");
         $stmt->bind_param("ss", $login_id, $login_id);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -62,40 +69,48 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         if ($user = $result->fetch_assoc()) {
             // 4. Verify the hashed password
             if (password_verify($password, $user['password'])) {
-                // Regenerate session ID to prevent session fixation attacks
-                session_regenerate_id(true);
+                // Suspended/Banned customers cannot sign in. Only reveal the
+                // status after the password was verified, so guessing logins
+                // cannot probe account state.
+                $block_message = account_block_message($user['account_status'] ?? ACCOUNT_STATUS_ACTIVE, $user['status_reason'] ?? null);
+                if ($block_message !== null) {
+                    $error = $block_message;
+                } else {
+                    // Regenerate session ID to prevent session fixation attacks
+                    session_regenerate_id(true);
 
-                // Unverified self-registered accounts must complete the OTP step.
-                if (empty($user['email_verified_at'])) {
-                    otp_begin_verification((int)$user['user_id']);
-                    otp_set_flash('error', 'Please verify your email before signing in. Enter the 6-digit code we emailed you.');
-                    header("Location: verify_otp.php");
+                    // Unverified self-registered accounts must complete the OTP step.
+                    if (empty($user['email_verified_at'])) {
+                        otp_begin_verification((int)$user['user_id']);
+                        otp_set_flash('error', 'Please verify your email before signing in. Enter the 6-digit code we emailed you.');
+                        header("Location: verify_otp.php");
+                        exit();
+                    }
+
+                    otp_clear_pending_verification();
+
+                    // Store user session variables
+                    $_SESSION['user_id']   = $user['user_id'];
+                    $_SESSION['outlet_id'] = $user['outlet_id'];
+                    $_SESSION['username']  = $user['username'];
+                    $_SESSION['fullname']  = $user['fullname'];
+                    $_SESSION['role']      = $user['role'];
+
+                    // 5. Role-based redirection. Honor a safe redirect for all roles
+                    // (e.g. profile.php), otherwise fall back to role defaults.
+                    if ($redirect !== null) {
+                        header("Location: " . $redirect);
+                    } elseif ($user['role'] === 'Admin') {
+                        header("Location: admin_dashboard.php");
+                    } elseif ($user['role'] === 'Staff') {
+                        header("Location: outlet_dashboard.php");
+                    } elseif ($user['role'] === 'Delivery') {
+                        header("Location: delivery_dashboard.php");
+                    } else {
+                        header("Location: index.php"); // Customer default
+                    }
                     exit();
                 }
-
-                otp_clear_pending_verification();
-
-                // Store user session variables
-                $_SESSION['user_id']   = $user['user_id'];
-                $_SESSION['outlet_id'] = $user['outlet_id'];
-                $_SESSION['username']  = $user['username'];
-                $_SESSION['fullname']  = $user['fullname'];
-                $_SESSION['role']      = $user['role'];
-
-                // 5. Role-based redirection. Honor a safe redirect for all roles
-                // (e.g. profile.php), otherwise fall back to role defaults.
-                if ($redirect !== null) {
-                    header("Location: " . $redirect);
-                } elseif ($user['role'] === 'Admin') {
-                    header("Location: admin_dashboard.php");
-                } elseif ($user['role'] === 'Staff') {
-                    header("Location: outlet_dashboard.php");
-                } elseif ($user['role'] === 'Delivery') {
-                    header("Location: delivery_dashboard.php");
-                } else {
-                    header("Location: index.php"); // Customer default
-                }
-                exit();
             } else {
                 // Generic error message prevents user enumeration
                 $error = "Invalid email/username or password.";

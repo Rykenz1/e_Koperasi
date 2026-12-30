@@ -1,0 +1,139 @@
+/* ==========================================================================
+   e-Koperasi - Customers (Admin)
+   Page-specific styles. Shared filter bar, chips, table and pagination live
+   in inventory.css; dashboard chrome lives in dashboard.css.
+   ========================================================================== */
+
+.customer-heading {
+    max-width: 1100px;
+    margin-bottom: 18px;
+}
+
+.customer-heading .page-title {
+    margin: 0 0 6px;
+}
+
+.customer-subtitle {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-muted);
+}
+
+.log-filter-bar,
+.log-summary,
+.log-empty,
+.log-pagination {
+    max-width: 1100px;
+}
+
+.filter-chips {
+    max-width: 1100px;
+}
+
+.customer-table-wrap {
+    max-width: 1100px;
+    overflow-x: auto;
+    border-radius: 12px;
+}
+
+.customer-table {
+    max-width: none;
+    min-width: 820px;
+}
+
+.customer-email {
+    word-break: break-word;
+}
+
+.badge-suspended {
+    background-color: #FEF3C7;
+    color: #92400E;
+}
+
+.badge-banned {
+    background-color: #FEE2E2;
+    color: #991B1B;
+}
+
+.customer-reason {
+    margin-top: 5px;
+    max-width: 240px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    word-break: break-word;
+}
+
+.customer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.customer-actions form {
+    margin: 0;
+    display: inline-flex;
+}
+
+.cust-btn {
+    padding: 6px 12px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: var(--white);
+    color: var(--text-dark);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.cust-btn-warn {
+    border-color: #F59E0B;
+    background: #FFFBEB;
+    color: #92400E;
+}
+
+.cust-btn-warn:hover {
+    background: #FEF3C7;
+}
+
+.cust-btn-danger {
+    border-color: #DC2626;
+    background: #FEF2F2;
+    color: #991B1B;
+}
+
+.cust-btn-danger:hover {
+    background: #FEE2E2;
+}
+
+.cust-btn-reactivate {
+    border-color: #10B981;
+    background: #ECFDF5;
+    color: #065F46;
+}
+
+.cust-btn-reactivate:hover {
+    background: #D1FAE5;
+}
+
+.customer-modal-target {
+    margin: 0 0 12px;
+    font-size: 14px;
+    color: var(--text-dark);
+}
+
+.customer-modal-hint {
+    margin: 0 0 16px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+    .customer-table-wrap {
+        border-radius: 10px;
+    }
+}

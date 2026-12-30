@@ -38,4 +38,35 @@ if ($conn->connect_error) {
 
 // Ensure proper UTF-8 character encoding
 $conn->set_charset("utf8mb4");
+
+require_once __DIR__ . '/account_helpers.php';
+
+// Block existing sessions of Suspended/Banned customers. Their session is
+// cleared and they are sent to login.php with a one-time message explaining why.
+if (!empty($_SESSION['user_id']) && ($_SESSION['role'] ?? '') === 'Customer') {
+    $guard_user_id = (int) $_SESSION['user_id'];
+    $guard_stmt = $conn->prepare(
+        "SELECT account_status, status_reason FROM user WHERE user_id = ? AND role = 'Customer' LIMIT 1"
+    );
+    $guard_stmt->bind_param('i', $guard_user_id);
+    $guard_stmt->execute();
+    $guard_row = $guard_stmt->get_result()->fetch_assoc();
+    $guard_stmt->close();
+
+    if (!$guard_row || $guard_row['account_status'] !== ACCOUNT_STATUS_ACTIVE) {
+        $guard_message = $guard_row
+            ? account_block_message($guard_row['account_status'], $guard_row['status_reason'])
+            : null;
+
+        $_SESSION = [];
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        if ($guard_message !== null) {
+            $_SESSION['login_error_flash'] = $guard_message;
+        }
+        header('Location: login.php');
+        exit();
+    }
+}
 ?>
